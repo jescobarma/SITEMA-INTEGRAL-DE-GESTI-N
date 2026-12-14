@@ -38,6 +38,3 @@ export const IconoAjustes = ({ className }: P) => (
 export const IconoInicio = ({ className }: P) => (
   <svg viewBox="0 0 48 48" className={className} {...base}><path d="M6 22 24 7l18 15M11 18v22h26V18" /></svg>
 );
-export const Logo = ({ className }: P) => (
-  <svg viewBox="0 0 48 48" className={className} {...base} strokeWidth={3}><path d="M18 10 6 24l12 14M30 10l12 14-12 14" /><path d="M24 14l6 10-6 10-6-10z" strokeWidth={2.2} /></svg>
-);

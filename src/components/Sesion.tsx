@@ -10,7 +10,8 @@ type Ctx = {
   membresias: Membresia[];
   activa: Membresia | null;
   elegirEmpresa: (empresaId: string) => void;
-  salir: () => Promise<void>;
+  salir: (motivo?: "inactividad") => Promise<void>;
+  recargar: () => Promise<void>;
 };
 
 const SesionCtx = createContext<Ctx | null>(null);
@@ -30,7 +31,7 @@ export function SesionProvider({ children }: { children: React.ReactNode }) {
     }
     const { data } = await supabase
       .from("miembros")
-      .select("empresa_id, rol, nombre, empresas(razon_social, nombre_comercial)")
+      .select("empresa_id, rol, nombre, empresas(razon_social, nombre_comercial, configuracion)")
       .eq("user_id", s.user.id)
       .eq("activo", true);
     const lista = (data ?? []) as unknown as Membresia[];
@@ -57,15 +58,21 @@ export function SesionProvider({ children }: { children: React.ReactNode }) {
     setActivaId(empresaId);
   };
 
-  const salir = async () => {
+  const salir = async (motivo?: "inactividad") => {
     localStorage.removeItem(CLAVE);
+    if (motivo) localStorage.setItem("cierre_motivo", motivo);
     await supabase.auth.signOut();
+  };
+
+  const recargar = async () => {
+    const { data } = await supabase.auth.getSession();
+    await cargarMembresias(data.session);
   };
 
   const activa = membresias.find((m) => m.empresa_id === activaId) ?? null;
 
   return (
-    <SesionCtx.Provider value={{ cargando, sesion, membresias, activa, elegirEmpresa, salir }}>
+    <SesionCtx.Provider value={{ cargando, sesion, membresias, activa, elegirEmpresa, salir, recargar }}>
       {children}
     </SesionCtx.Provider>
   );
