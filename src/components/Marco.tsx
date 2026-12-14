@@ -7,6 +7,7 @@ import { useSesion } from "@/components/Sesion";
 import { IconoInicio } from "@/components/Iconos";
 import { Inactividad } from "@/components/Inactividad";
 import { DesarrolladoPor } from "@/components/Marca";
+import { FotoPerfil } from "@/components/FotoPerfil";
 
 export const ROLES: Record<string, string> = {
   gerente: "Gerente", administrativo: "Administrativo", vendedor: "Vendedor", bodega: "Bodega", conductor: "Conductor",
@@ -73,6 +74,7 @@ export function Marco({ titulo, inicio = false, children }: { titulo: string; in
               <IconoInicio className="h-4 w-4" /> <span className="hidden sm:inline">Inicio</span>
             </Link>
           )}
+          <FotoPerfil className="h-9 w-9 text-xs" />
           <button onClick={() => salir()} className="rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-white/10 hover:text-white">Salir</button>
         </div>
         <div className="h-0.5 bg-gradient-to-r from-[#1E6FE8] via-[#0EA5E9] to-[#D9A42B]" />

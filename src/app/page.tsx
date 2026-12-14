@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Marco } from "@/components/Marco";
 import { useSesion } from "@/components/Sesion";
-import { ROLES, iniciales } from "@/components/Marco";
+import { ROLES } from "@/components/Marco";
+import { FotoPerfil } from "@/components/FotoPerfil";
 import { supabase, type Rol } from "@/lib/supabase";
 import {
   IconoAjustes, IconoAlertas, IconoCaja, IconoCartera, IconoClientes, IconoCompras,
@@ -58,12 +59,11 @@ export default function Inicio() {
         {/* Columna izquierda: empresa, usuario y ajustes (como en la referencia) */}
         <aside className="flex min-w-0 flex-row items-center gap-2 sm:gap-4 lg:flex-col lg:items-stretch lg:gap-0">
           <div className="flex min-w-0 flex-1 items-center gap-3 lg:flex-col lg:items-center lg:text-center">
-            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#1E6FE8] to-[#0EA5E9] text-xl font-bold text-white shadow-lg shadow-[#1E6FE8]/30 lg:h-24 lg:w-24 lg:rounded-3xl lg:text-3xl">
-              {iniciales(empresa) || "E"}
-            </div>
+            <FotoPerfil editable className="h-14 w-14 text-lg lg:h-28 lg:w-28 lg:text-3xl" />
             <div className="min-w-0 lg:mt-3">
-              <div className="truncate font-bold text-slate-900 lg:whitespace-normal lg:text-lg">{empresa}</div>
-              <div className="truncate text-sm text-slate-500">{activa?.nombre} · {activa ? ROLES[activa.rol] : ""}</div>
+              <div className="truncate font-bold capitalize text-slate-900 lg:whitespace-normal lg:text-lg">{activa?.nombre}</div>
+              <div className="truncate text-sm text-slate-500">{activa ? ROLES[activa.rol] : ""}</div>
+              <div className="mt-0.5 truncate text-xs font-semibold uppercase tracking-wide text-[#1E6FE8] lg:mt-2 lg:whitespace-normal">{empresa}</div>
             </div>
           </div>
           {membresias.length > 1 && activa && (
@@ -75,7 +75,7 @@ export default function Inicio() {
 
           {esGerente && (
             <Link href="/configuracion/" className="group flex shrink-0 flex-col items-center rounded-2xl p-2 text-center transition hover:bg-white lg:mt-auto lg:p-5 lg:hover:shadow-md">
-              <IconoAjustes className="h-11 w-11 text-[#1E6FE8] transition duration-500 group-hover:rotate-90 lg:h-24 lg:w-24" />
+              <IconoAjustes peso="duotone" className="h-11 w-11 text-[#1E6FE8] transition duration-500 group-hover:rotate-90 lg:h-24 lg:w-24" />
               <span className="mt-1 text-xs font-semibold text-slate-700 lg:mt-3 lg:text-sm">Ajustes</span>
               <span className="hidden text-xs text-slate-500 lg:block">Empresa y seguridad</span>
             </Link>
