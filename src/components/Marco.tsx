@@ -1,23 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect } from "react";
 import { useSesion } from "@/components/Sesion";
-import type { Rol } from "@/lib/supabase";
+import { IconoInicio, Logo } from "@/components/Iconos";
 
-const MENU: { href: string; texto: string; roles: Rol[] }[] = [
-  { href: "/", texto: "Panel", roles: ["gerente", "administrativo", "vendedor", "bodega", "conductor"] },
-  { href: "/productos/", texto: "Productos", roles: ["gerente", "administrativo", "vendedor", "bodega"] },
-  { href: "/inventario/", texto: "Inventario", roles: ["gerente", "administrativo", "vendedor", "bodega"] },
-  { href: "/alertas/", texto: "Alertas", roles: ["gerente", "administrativo", "bodega"] },
-];
-
-export function Marco({ titulo, children }: { titulo: string; children: React.ReactNode }) {
+export function Marco({ titulo, inicio = false, children }: { titulo: string; inicio?: boolean; children: React.ReactNode }) {
   const { cargando, sesion, membresias, activa, elegirEmpresa, salir } = useSesion();
   const router = useRouter();
-  const ruta = usePathname();
-  const [abierto, setAbierto] = useState(false);
 
   useEffect(() => {
     if (!cargando && !sesion) router.replace("/login/");
@@ -39,50 +30,34 @@ export function Marco({ titulo, children }: { titulo: string; children: React.Re
     );
   }
 
-  const menu = MENU.filter((m) => m.roles.includes(activa.rol));
+  const empresa = activa.empresas?.nombre_comercial ?? activa.empresas?.razon_social;
 
   return (
-    <div className="flex min-h-screen flex-col md:flex-row">
-      <aside className="border-b border-slate-200 bg-slate-900 text-slate-100 md:w-60 md:border-b-0 md:border-r">
-        <div className="flex items-center justify-between p-4">
-          <div>
-            <div className="text-sm text-slate-400">Sistema de gestión</div>
-            <div className="font-semibold">{activa.empresas?.nombre_comercial ?? activa.empresas?.razon_social}</div>
+    <div className="flex min-h-screen flex-col bg-slate-100">
+      <header className="border-b-4 border-lime-500 bg-white">
+        <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3">
+          <Logo className="h-9 w-9 text-orange-700" />
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-semibold text-slate-900">{empresa}</div>
+            <div className="truncate text-xs text-slate-500">{activa.nombre} · {activa.rol}</div>
           </div>
-          <button className="md:hidden" onClick={() => setAbierto(!abierto)} aria-label="Menú">☰</button>
-        </div>
-        <nav className={`${abierto ? "block" : "hidden"} px-2 pb-4 md:block`}>
-          {menu.map((m) => (
-            <Link
-              key={m.href}
-              href={m.href}
-              onClick={() => setAbierto(false)}
-              className={`block rounded-lg px-3 py-2 ${ruta === m.href ? "bg-slate-700" : "hover:bg-slate-800"}`}
-            >
-              {m.texto}
-            </Link>
-          ))}
           {membresias.length > 1 && (
-            <select
-              className="mt-4 w-full rounded-lg bg-slate-800 px-2 py-2 text-sm"
-              value={activa.empresa_id}
-              onChange={(e) => elegirEmpresa(e.target.value)}
-            >
+            <select className="hidden rounded-lg border px-2 py-1 text-sm sm:block" value={activa.empresa_id} onChange={(e) => elegirEmpresa(e.target.value)}>
               {membresias.map((m) => (
-                <option key={m.empresa_id} value={m.empresa_id}>
-                  {m.empresas?.nombre_comercial ?? m.empresas?.razon_social}
-                </option>
+                <option key={m.empresa_id} value={m.empresa_id}>{m.empresas?.nombre_comercial ?? m.empresas?.razon_social}</option>
               ))}
             </select>
           )}
-          <div className="mt-4 border-t border-slate-700 px-3 pt-4 text-sm text-slate-400">
-            {activa.nombre} · {activa.rol}
-            <button onClick={salir} className="mt-2 block text-slate-200 underline">Cerrar sesión</button>
-          </div>
-        </nav>
-      </aside>
-      <main className="flex-1 bg-slate-50 p-4 md:p-8">
-        <h1 className="mb-6 text-2xl font-semibold text-slate-900">{titulo}</h1>
+          {!inicio && (
+            <Link href="/" className="flex items-center gap-1 rounded-lg bg-slate-800 px-3 py-2 text-sm text-white hover:bg-slate-700">
+              <IconoInicio className="h-4 w-4" /> Inicio
+            </Link>
+          )}
+          <button onClick={salir} className="rounded-lg border px-3 py-2 text-sm hover:bg-slate-50">Salir</button>
+        </div>
+      </header>
+      <main className="mx-auto w-full max-w-6xl flex-1 p-4 md:p-8">
+        {!inicio && <h1 className="mb-6 text-2xl font-semibold text-slate-900">{titulo}</h1>}
         {children}
       </main>
     </div>

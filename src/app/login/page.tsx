@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { Logo } from "@/components/Iconos";
 
 export default function Login() {
   const router = useRouter();
@@ -22,8 +23,9 @@ export default function Login() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-100 p-4">
-      <form onSubmit={entrar} className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-sm">
+    <div className="flex min-h-screen items-center justify-center bg-slate-800 p-4">
+      <form onSubmit={entrar} className="w-full max-w-sm rounded-md border-t-4 border-lime-500 bg-white p-6 shadow-sm">
+        <Logo className="mb-3 h-12 w-12 text-orange-700" />
         <h1 className="text-xl font-semibold">Iniciar sesión</h1>
         <p className="mb-6 text-sm text-slate-500">Sistema Integral de Gestión</p>
         <label className="block text-sm font-medium">Correo</label>

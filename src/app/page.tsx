@@ -2,44 +2,75 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Marco, Tarjeta } from "@/components/Marco";
+import { Marco } from "@/components/Marco";
 import { useSesion } from "@/components/Sesion";
-import { supabase, fmtNumero } from "@/lib/supabase";
+import { supabase, type Rol } from "@/lib/supabase";
+import {
+  IconoAjustes, IconoAlertas, IconoCaja, IconoCartera, IconoClientes, IconoCompras,
+  IconoInventario, IconoProductos, IconoProveedores, IconoReportes, IconoVentas,
+} from "@/components/Iconos";
 
-type Resumen = { productos: number; vencidos: number; porVencer: number; bajoMinimo: number };
+type Modulo = {
+  texto: string;
+  href?: string;            // sin href = próximamente
+  Icono: (p: { className?: string }) => React.ReactElement;
+  roles: Rol[];
+  contador?: "alertas";
+};
 
-export default function Panel() {
+
+const MODULOS: Modulo[] = [
+  { texto: "Ventas", Icono: IconoVentas, roles: ["gerente", "administrativo", "vendedor"] },
+  { texto: "Caja", Icono: IconoCaja, roles: ["gerente", "administrativo", "conductor"] },
+  { texto: "Compras", Icono: IconoCompras, roles: ["gerente", "administrativo"] },
+  { texto: "Inventario", href: "/inventario/", Icono: IconoInventario, roles: ["gerente", "administrativo", "vendedor", "bodega"] },
+  { texto: "Productos", href: "/productos/", Icono: IconoProductos, roles: ["gerente", "administrativo", "vendedor", "bodega"] },
+  { texto: "Clientes", Icono: IconoClientes, roles: ["gerente", "administrativo", "vendedor"] },
+  { texto: "Proveedores", Icono: IconoProveedores, roles: ["gerente", "administrativo"] },
+  { texto: "Cartera", Icono: IconoCartera, roles: ["gerente", "administrativo", "vendedor"] },
+  { texto: "Alertas", href: "/alertas/", Icono: IconoAlertas, roles: ["gerente", "administrativo", "bodega"], contador: "alertas" },
+  { texto: "Reportes", Icono: IconoReportes, roles: ["gerente", "administrativo"] },
+  { texto: "Configuración", Icono: IconoAjustes, roles: ["gerente"] },
+];
+
+export default function Inicio() {
   const { activa } = useSesion();
-  const [r, setR] = useState<Resumen | null>(null);
+  const [alertas, setAlertas] = useState<{ total: number; criticas: number } | null>(null);
 
   useEffect(() => {
-    if (!activa) return;
-    const e = activa.empresa_id;
-    const contar = (tipo: string) =>
-      supabase.from("alertas").select("id", { count: "exact", head: true })
-        .eq("empresa_id", e).eq("estado", "abierta").eq("tipo", tipo);
-    Promise.all([
-      supabase.from("productos").select("id", { count: "exact", head: true }).eq("empresa_id", e).eq("activo", true),
-      contar("producto_vencido"),
-      contar("vencimiento_proximo"),
-      contar("stock_minimo"),
-    ]).then(([p, v, pv, m]) =>
-      setR({ productos: p.count ?? 0, vencidos: v.count ?? 0, porVencer: pv.count ?? 0, bajoMinimo: m.count ?? 0 }),
-    );
+    if (!activa || !["gerente", "administrativo", "bodega"].includes(activa.rol)) return;
+    const q = () => supabase.from("alertas").select("id", { count: "exact", head: true })
+      .eq("empresa_id", activa.empresa_id).eq("estado", "abierta");
+    Promise.all([q(), q().eq("severidad", "critica")]).then(([t, c]) =>
+      setAlertas({ total: t.count ?? 0, criticas: c.count ?? 0 }));
   }, [activa]);
 
+  const visibles = MODULOS.filter((m) => activa && m.roles.includes(activa.rol));
+
   return (
-    <Marco titulo="Panel">
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Tarjeta titulo="Productos activos" valor={r ? fmtNumero(r.productos) : "…"} />
-        <Tarjeta titulo="Lotes vencidos con existencia" valor={r ? fmtNumero(r.vencidos) : "…"} tono={r?.vencidos ? "critica" : "normal"} />
-        <Tarjeta titulo="Lotes por vencer" valor={r ? fmtNumero(r.porVencer) : "…"} tono={r?.porVencer ? "alerta" : "normal"} />
-        <Tarjeta titulo="Productos bajo stock mínimo" valor={r ? fmtNumero(r.bajoMinimo) : "…"} tono={r?.bajoMinimo ? "alerta" : "normal"} />
+    <Marco titulo="Inicio" inicio>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {visibles.map(({ texto, href, Icono, contador }) => {
+          const contenido = (
+            <>
+              <Icono className="h-14 w-14 shrink-0 text-white md:h-16 md:w-16" />
+              <span className="flex-1 text-center text-lg font-bold uppercase tracking-wide text-white md:text-xl">{texto}</span>
+              {contador === "alertas" && alertas && alertas.total > 0 && (
+                <span className={`absolute right-3 top-3 rounded-full px-2 py-0.5 text-xs font-bold ${alertas.criticas ? "bg-red-500" : "bg-amber-500"} text-white`}>
+                  {alertas.total}
+                </span>
+              )}
+              {!href && <span className="absolute bottom-2 right-3 text-xs text-slate-400">Próximamente</span>}
+            </>
+          );
+          const clase = "relative flex min-h-28 items-center gap-4 rounded-md border-4 border-slate-300 px-5 py-6 shadow-sm transition";
+          return href ? (
+            <Link key={texto} href={href} className={`${clase} bg-slate-800 hover:border-lime-500 hover:bg-slate-700`}>{contenido}</Link>
+          ) : (
+            <div key={texto} aria-disabled className={`${clase} cursor-not-allowed bg-slate-700/70`}>{contenido}</div>
+          );
+        })}
       </div>
-      <p className="mt-6 text-sm text-slate-500">
-        Las alertas se actualizan cada día a las 6:00 a. m. Puedes verlas en <Link className="underline" href="/alertas/">Alertas</Link>.
-        Ventas, cartera e indicadores financieros llegan en las siguientes entregas.
-      </p>
     </Marco>
   );
 }
