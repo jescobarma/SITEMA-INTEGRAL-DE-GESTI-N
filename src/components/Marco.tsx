@@ -8,11 +8,11 @@ import { IconoInicio } from "@/components/Iconos";
 import { Inactividad } from "@/components/Inactividad";
 import { DesarrolladoPor } from "@/components/Marca";
 
-const ROLES: Record<string, string> = {
+export const ROLES: Record<string, string> = {
   gerente: "Gerente", administrativo: "Administrativo", vendedor: "Vendedor", bodega: "Bodega", conductor: "Conductor",
 };
 
-const iniciales = (t: string) =>
+export const iniciales = (t: string) =>
   t.split(/\s+/).filter((p) => p && !/^(s\.?a\.?s\.?|ltda\.?|de|la|el)$/i.test(p)).slice(0, 2).map((p) => p[0]).join("").toUpperCase();
 
 export function Marco({ titulo, inicio = false, children }: { titulo: string; inicio?: boolean; children: React.ReactNode }) {
@@ -50,6 +50,7 @@ export function Marco({ titulo, inicio = false, children }: { titulo: string; in
   return (
     <div className="flex min-h-screen flex-col bg-slate-100">
       <Inactividad />
+      {!inicio && (
       <header className="sticky top-0 z-40 bg-[#030E22] shadow-lg shadow-slate-900/10">
         <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3 md:px-8">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#1E6FE8] to-[#0EA5E9] text-sm font-bold text-white">
@@ -76,6 +77,7 @@ export function Marco({ titulo, inicio = false, children }: { titulo: string; in
         </div>
         <div className="h-0.5 bg-gradient-to-r from-[#1E6FE8] via-[#0EA5E9] to-[#D9A42B]" />
       </header>
+      )}
       <main className="mx-auto w-full max-w-7xl flex-1 p-4 md:p-8">
         {!inicio && <h1 className="mb-6 text-2xl font-semibold tracking-tight text-slate-900">{titulo}</h1>}
         {children}

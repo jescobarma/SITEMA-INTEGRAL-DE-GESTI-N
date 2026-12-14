@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Marco } from "@/components/Marco";
 import { useSesion } from "@/components/Sesion";
+import { ROLES, iniciales } from "@/components/Marco";
 import { supabase, type Rol } from "@/lib/supabase";
 import {
   IconoAjustes, IconoAlertas, IconoCaja, IconoCartera, IconoClientes, IconoCompras,
@@ -30,26 +31,12 @@ const MODULOS: Modulo[] = [
   { texto: "Cartera", detalle: "Cuentas por cobrar", Icono: IconoCartera, roles: ["gerente", "administrativo", "vendedor"] },
   { texto: "Alertas", detalle: "Vencimientos y stock", href: "/alertas/", Icono: IconoAlertas, roles: ["gerente", "administrativo", "bodega"], contador: "alertas" },
   { texto: "Reportes", detalle: "Indicadores y utilidad", Icono: IconoReportes, roles: ["gerente", "administrativo"] },
-  { texto: "Configuración", detalle: "Empresa y seguridad", href: "/configuracion/", Icono: IconoAjustes, roles: ["gerente"] },
 ];
 
-function saludo() {
-  const h = new Date().getHours();
-  return h < 12 ? "Buenos días" : h < 19 ? "Buenas tardes" : "Buenas noches";
-}
 
 export default function Inicio() {
-  const { activa } = useSesion();
+  const { activa, membresias, elegirEmpresa, salir } = useSesion();
   const [alertas, setAlertas] = useState<{ total: number; criticas: number } | null>(null);
-  const [hoy, setHoy] = useState({ saludo: "", fecha: "" });
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setHoy({
-      saludo: saludo(),
-      fecha: new Date().toLocaleDateString("es-CO", { weekday: "long", day: "numeric", month: "long", year: "numeric" }),
-    });
-  }, []);
 
   useEffect(() => {
     if (!activa || !["gerente", "administrativo", "bodega"].includes(activa.rol)) return;
@@ -62,64 +49,71 @@ export default function Inicio() {
   // Primero los módulos disponibles, luego los que vienen en camino
   const visibles = MODULOS.filter((m) => activa && m.roles.includes(activa.rol))
     .sort((a, b) => Number(Boolean(b.href)) - Number(Boolean(a.href)));
-  const nombre = activa?.nombre.split(/[\s.@_]/)[0] ?? "";
+  const empresa = activa?.empresas?.nombre_comercial ?? activa?.empresas?.razon_social ?? "";
+  const esGerente = activa?.rol === "gerente";
 
   return (
     <Marco titulo="Inicio" inicio>
-      <section className="relative mb-8 overflow-hidden rounded-3xl bg-[#030E22] p-6 text-white md:p-8">
-        <div className="pointer-events-none absolute -right-16 -top-24 h-72 w-72 rounded-full bg-[#1E6FE8]/30 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-24 right-40 h-56 w-56 rounded-full bg-[#D9A42B]/20 blur-3xl" />
-        <div className="relative flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
-          <div>
-            <p className="text-sm text-slate-400 first-letter:uppercase">{hoy.fecha}</p>
-            <h1 className="mt-1 text-2xl font-semibold tracking-tight md:text-3xl">
-              {hoy.saludo}{nombre && `, ${nombre}`}
-            </h1>
-            <p className="mt-1 text-slate-300">¿Qué quieres hacer hoy?</p>
+      <div className="grid gap-6 lg:grid-cols-[240px_1fr] lg:gap-10">
+        {/* Columna izquierda: empresa, usuario y ajustes (como en la referencia) */}
+        <aside className="flex min-w-0 flex-row items-center gap-2 sm:gap-4 lg:flex-col lg:items-stretch lg:gap-0">
+          <div className="flex min-w-0 flex-1 items-center gap-3 lg:flex-col lg:items-center lg:text-center">
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#1E6FE8] to-[#0EA5E9] text-xl font-bold text-white shadow-lg shadow-[#1E6FE8]/30 lg:h-24 lg:w-24 lg:rounded-3xl lg:text-3xl">
+              {iniciales(empresa) || "E"}
+            </div>
+            <div className="min-w-0 lg:mt-3">
+              <div className="truncate font-bold text-slate-900 lg:whitespace-normal lg:text-lg">{empresa}</div>
+              <div className="truncate text-sm text-slate-500">{activa?.nombre} · {activa ? ROLES[activa.rol] : ""}</div>
+            </div>
           </div>
-          {alertas && (
-            <Link href="/alertas/" className="flex items-center gap-4 rounded-2xl border border-white/10 bg-white/5 px-5 py-3 backdrop-blur transition hover:bg-white/10">
-              <span className={`flex h-10 w-10 items-center justify-center rounded-full text-lg font-bold ${alertas.criticas ? "bg-red-500" : alertas.total ? "bg-amber-500" : "bg-emerald-500"}`}>
-                {alertas.total}
-              </span>
-              <span className="text-sm">
-                <span className="block font-medium">{alertas.total ? "Alertas abiertas" : "Todo en orden"}</span>
-                <span className="text-slate-400">{alertas.criticas ? `${alertas.criticas} críticas` : "Sin alertas críticas"}</span>
-              </span>
+          {membresias.length > 1 && activa && (
+            <select aria-label="Cambiar de empresa" className="mt-4 hidden w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm lg:block"
+              value={activa.empresa_id} onChange={(e) => elegirEmpresa(e.target.value)}>
+              {membresias.map((m) => <option key={m.empresa_id} value={m.empresa_id}>{m.empresas?.nombre_comercial ?? m.empresas?.razon_social}</option>)}
+            </select>
+          )}
+
+          {esGerente && (
+            <Link href="/configuracion/" className="group flex shrink-0 flex-col items-center rounded-2xl p-2 text-center transition hover:bg-white lg:mt-auto lg:p-5 lg:hover:shadow-md">
+              <IconoAjustes className="h-11 w-11 text-[#1E6FE8] transition duration-500 group-hover:rotate-90 lg:h-24 lg:w-24" />
+              <span className="mt-1 text-xs font-semibold text-slate-700 lg:mt-3 lg:text-sm">Ajustes</span>
+              <span className="hidden text-xs text-slate-500 lg:block">Empresa y seguridad</span>
             </Link>
           )}
-        </div>
-      </section>
+          <button onClick={() => salir()} className="shrink-0 rounded-xl border border-slate-300 bg-white px-3 py-2 sm:px-4 text-sm font-medium text-slate-600 hover:bg-slate-50 lg:mt-4">
+            Salir
+          </button>
+        </aside>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {visibles.map(({ texto, detalle, href, Icono, contador }) => {
-          const activo = Boolean(href);
-          const contenido = (
-            <>
-              <span className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl ${activo ? "bg-gradient-to-br from-[#1E6FE8] to-[#0EA5E9] shadow-lg shadow-[#1E6FE8]/30" : "bg-white/5"}`}>
-                <Icono className={`h-9 w-9 ${activo ? "text-white" : "text-slate-500"}`} />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className={`block text-lg font-bold uppercase tracking-wider ${activo ? "text-white" : "text-slate-400"}`}>{texto}</span>
-                <span className={`block text-sm ${activo ? "text-slate-300" : "text-slate-500"}`}>{activo ? detalle : "Próximamente"}</span>
-              </span>
-              {contador === "alertas" && alertas && alertas.total > 0 && (
-                <span className={`rounded-full px-2.5 py-1 text-xs font-bold text-white ${alertas.criticas ? "bg-red-500" : "bg-amber-500"}`}>{alertas.total}</span>
-              )}
-              {activo && <span className="text-xl text-slate-500 transition group-hover:translate-x-1 group-hover:text-[#D9A42B]">→</span>}
-            </>
-          );
-          const base = "group relative flex min-h-[112px] items-center gap-5 rounded-2xl border px-5 py-5 transition";
-          return activo ? (
-            <Link key={texto} href={href!} className={`${base} border-slate-800 bg-gradient-to-br from-[#0B1A33] to-[#030E22] shadow-md hover:-translate-y-0.5 hover:border-[#D9A42B]/60 hover:shadow-xl`}>
-              {contenido}
-            </Link>
-          ) : (
-            <div key={texto} aria-disabled className={`${base} cursor-not-allowed border-slate-300 bg-gradient-to-br from-slate-700 to-slate-800 opacity-60`}>
-              {contenido}
-            </div>
-          );
-        })}
+        {/* Mosaico de módulos */}
+        <section className="rounded-3xl bg-gradient-to-br from-slate-200 to-slate-300/70 p-3 shadow-inner sm:p-4">
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
+            {visibles.map(({ texto, href, Icono, contador }) => {
+              const activo = Boolean(href);
+              const contenido = (
+                <>
+                  <Icono className="h-11 w-11 shrink-0 text-white drop-shadow sm:h-16 sm:w-16" />
+                  <span className="text-center text-[13px] font-extrabold uppercase tracking-wider text-white sm:flex-1 sm:text-xl">{texto}</span>
+                  {contador === "alertas" && alertas && alertas.total > 0 && (
+                    <span className={`absolute right-3 top-3 rounded-full px-2.5 py-0.5 text-xs font-bold text-white ${alertas.criticas ? "bg-red-500" : "bg-amber-500"}`}>{alertas.total}</span>
+                  )}
+                  {!activo && <span className="-mt-1 text-[9px] sm:absolute sm:bottom-2 sm:right-3 sm:mt-0 sm:text-[10px] font-medium uppercase tracking-wider text-slate-400">Próximamente</span>}
+                </>
+              );
+              const base = "group relative flex min-h-[112px] flex-col items-center justify-center gap-2 rounded-xl border-2 px-3 py-4 sm:min-h-[120px] sm:flex-row sm:justify-start sm:gap-4 sm:px-6 sm:py-5";
+              return activo ? (
+                <Link key={texto} href={href!}
+                  className={`${base} border-[#3B4A6B] bg-gradient-to-br from-[#2A3A5C] to-[#14213D] shadow-md transition hover:-translate-y-0.5 hover:border-[#D9A42B] hover:shadow-xl`}>
+                  {contenido}
+                </Link>
+              ) : (
+                <div key={texto} aria-disabled className={`${base} cursor-not-allowed border-[#3B4A6B]/60 bg-gradient-to-br from-[#2A3A5C] to-[#14213D] opacity-75`}>
+                  {contenido}
+                </div>
+              );
+            })}
+          </div>
+        </section>
       </div>
     </Marco>
   );

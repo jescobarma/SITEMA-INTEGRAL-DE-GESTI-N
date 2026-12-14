@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Marco } from "@/components/Marco";
 import { useSesion } from "@/components/Sesion";
-import { supabase, fmtNumero } from "@/lib/supabase";
+import { supabase, fmtNumero, fmtPesos, fmtFecha, hoyBogota } from "@/lib/supabase";
 
 type Producto = {
   id: string; codigo: string; nombre: string; presentacion: string | null;
@@ -20,12 +20,16 @@ type Form = {
   codigo_barras: string; unidad_venta: string; unidades_por_empaque: string; iva_porcentaje: string;
   impuesto_consumo: string; stock_minimo: string; maneja_vencimiento: boolean; dias_alerta_vencimiento: string; activo: boolean;
   precio: string;
+  // Entrada de inventario (lote nuevo) al crear o editar
+  cantidad: string; costo: string; lote: string; vence: string;
 };
+type Stock = { cantidad: number; vence: string | null; vencido: number };
 
 const VACIO: Form = {
   codigo: "", nombre: "", presentacion: "", categoria_id: "", marca_id: "", codigo_barras: "",
   unidad_venta: "unidad", unidades_por_empaque: "1", iva_porcentaje: "19", impuesto_consumo: "0",
   stock_minimo: "0", maneja_vencimiento: true, dias_alerta_vencimiento: "30", activo: true, precio: "",
+  cantidad: "", costo: "", lote: "", vence: "",
 };
 
 const fotoUrl = (ruta: string | null | undefined) =>
@@ -64,6 +68,7 @@ export default function Productos() {
   const [foto, setFoto] = useState<{ archivo: File; vista: string } | null>(null);
   const [vista, setVista] = useState<"tarjetas" | "lista">("tarjetas");
   const [precios, setPrecios] = useState<Record<string, number>>({});
+  const [stock, setStock] = useState<Record<string, Stock>>({});
   const puedeEditar = !!activa && ["gerente", "administrativo"].includes(activa.rol);
 
   const cargar = useCallback(async () => {
@@ -78,6 +83,19 @@ export default function Productos() {
     const { data: pr } = await supabase.from("precios").select("producto_id,precio,listas_precio!inner(es_predeterminada)")
       .eq("empresa_id", activa.empresa_id).eq("activo", true).eq("listas_precio.es_predeterminada", true);
     setPrecios(Object.fromEntries((pr ?? []).map((x) => [x.producto_id, Number(x.precio)])));
+    // Disponible por producto (sin contar lotes vencidos) y el próximo vencimiento
+    const { data: ex } = await supabase.from("existencias_lote").select("producto_id,cantidad,lotes(fecha_vencimiento)")
+      .eq("empresa_id", activa.empresa_id).gt("cantidad", 0);
+    const hoy = hoyBogota();
+    const st: Record<string, Stock> = {};
+    for (const x of (ex ?? []) as unknown as { producto_id: string; cantidad: number; lotes: { fecha_vencimiento: string | null } | null }[]) {
+      const s0 = (st[x.producto_id] ??= { cantidad: 0, vence: null, vencido: 0 });
+      const f = x.lotes?.fecha_vencimiento ?? null;
+      if (f && f < hoy) { s0.vencido += Number(x.cantidad); continue; }
+      s0.cantidad += Number(x.cantidad);
+      if (f && (!s0.vence || f < s0.vence)) s0.vence = f;
+    }
+    setStock(st);
   }, [activa, buscar]);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -103,6 +121,7 @@ export default function Productos() {
       stock_minimo: String(p.stock_minimo), maneja_vencimiento: p.maneja_vencimiento,
       dias_alerta_vencimiento: String(p.dias_alerta_vencimiento), activo: p.activo,
       precio: precios[p.id] != null ? String(precios[p.id]) : "",
+      cantidad: "", costo: "", lote: "", vence: "",
     } : { ...VACIO });
   }
 
@@ -119,6 +138,14 @@ export default function Productos() {
   async function guardar(e: React.FormEvent) {
     e.preventDefault();
     if (!activa || !form) return;
+    if (Number(form.cantidad) > 0 && form.maneja_vencimiento && !form.vence) {
+      setError("Indica la fecha de vencimiento de las unidades que vas a cargar.");
+      return;
+    }
+    if (Number(form.cantidad) > 0 && form.maneja_vencimiento && form.vence < hoyBogota()) {
+      setError("La fecha de vencimiento ya pasó. Revisa la fecha.");
+      return;
+    }
     setGuardando(true);
     setError(null);
     const datos = {
@@ -144,6 +171,26 @@ export default function Productos() {
       setGuardando(false);
       setError(error?.code === "23505" ? "Ya existe un producto con ese código." : "No se pudo guardar el producto. Revisa los datos.");
       return;
+    }
+    const cant = Number(form.cantidad) || 0;
+    if (cant > 0) {
+      const { data: bod } = await supabase.from("bodegas").select("id").eq("empresa_id", activa.empresa_id).eq("activo", true)
+        .order("es_principal", { ascending: false }).limit(1).maybeSingle();
+      const { error: em } = bod ? await supabase.from("movimientos_inventario").insert({
+        empresa_id: activa.empresa_id, bodega_id: bod.id, producto_id: guardado.id, cantidad: cant,
+        tipo: form.id ? "ajuste_entrada" : "inventario_inicial",
+        costo_unitario: form.costo.trim() !== "" ? Number(form.costo) : null,
+        lote: form.maneja_vencimiento ? (form.lote.trim() || `L${form.vence.replaceAll("-", "")}`) : (form.lote.trim() || null),
+        fecha_vencimiento: form.maneja_vencimiento ? form.vence : null,
+        documento_tipo: "ajuste", notas: form.id ? "Entrada desde Productos" : "Inventario inicial",
+      }) : { error: { message: "No hay bodega" } };
+      if (em) {
+        setGuardando(false);
+        setError("El producto se guardó, pero la cantidad no se pudo cargar al inventario. Revisa la fecha de vencimiento y el lote.");
+        setForm({ ...form, id: guardado.id });
+        cargar();
+        return;
+      }
     }
     if (form.precio.trim() !== "" && Number(form.precio) !== precios[guardado.id]) {
       const { error: ep } = await supabase.rpc("fijar_precio_general", { p_producto: guardado.id, p_precio: Number(form.precio) });
@@ -206,39 +253,62 @@ export default function Productos() {
       {aviso && <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800" role="status">{aviso}</div>}
 
       {vista === "tarjetas" && (
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-          {lista.map((p) => (
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {lista.map((p) => {
+            const st = stock[p.id] ?? { cantidad: 0, vence: null, vencido: 0 };
+            const nivel = st.cantidad <= 0 ? "agotado" : st.cantidad <= Number(p.stock_minimo) ? "bajo" : "ok";
+            const dias = st.vence ? Math.round((new Date(st.vence + "T12:00:00").getTime() - new Date(hoyBogota() + "T12:00:00").getTime()) / 86400000) : null;
+            return (
             <button key={p.id} type="button" onClick={() => puedeEditar && abrir(p)} disabled={!puedeEditar}
               className={`group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-left shadow-sm transition ${puedeEditar ? "hover:-translate-y-0.5 hover:border-[#1E6FE8]/50 hover:shadow-lg" : "cursor-default"} ${p.activo ? "" : "opacity-50"}`}>
-              <div className="relative aspect-square w-full bg-white">
+              <div className="relative aspect-[4/3] w-full bg-white">
                 {p.foto_path ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={fotoUrl(p.foto_path)!} alt={p.nombre} loading="lazy" className="h-full w-full object-contain p-3 transition group-hover:scale-105" />
+                  <img src={fotoUrl(p.foto_path)!} alt={p.nombre} loading="lazy" className="h-full w-full object-contain p-4 transition group-hover:scale-105" />
                 ) : (
                   <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-slate-50 to-slate-100 text-slate-400">
-                    <span className="text-3xl font-bold text-slate-300">{p.nombre.slice(0, 2).toUpperCase()}</span>
+                    <span className="text-4xl font-bold text-slate-300">{p.nombre.slice(0, 2).toUpperCase()}</span>
                     <span className="mt-1 text-xs">Sin foto</span>
                   </div>
                 )}
                 {p.categorias?.nombre && (
-                  <span className="absolute left-2 top-2 rounded-full bg-[#030E22]/80 px-2.5 py-0.5 text-[11px] font-medium text-white">{p.categorias.nombre}</span>
+                  <span className="absolute left-3 top-3 rounded-full bg-[#030E22]/80 px-2.5 py-0.5 text-[11px] font-medium text-white">{p.categorias.nombre}</span>
                 )}
-                {!p.activo && <span className="absolute right-2 top-2 rounded-full bg-slate-500 px-2 py-0.5 text-[11px] text-white">Inactivo</span>}
+                <span className={`absolute right-3 top-3 flex flex-col items-center rounded-xl px-3 py-1.5 leading-none text-white shadow-lg ${nivel === "agotado" ? "bg-red-600" : nivel === "bajo" ? "bg-amber-500" : "bg-emerald-600"}`}>
+                  {nivel === "agotado" ? (
+                    <span className="py-1 text-xs font-bold uppercase">Agotado</span>
+                  ) : (
+                    <>
+                      <span className="text-xl font-extrabold">{fmtNumero(st.cantidad)}</span>
+                      <span className="mt-0.5 text-[10px] font-medium uppercase tracking-wide">{nivel === "bajo" ? "Stock bajo" : "Disponibles"}</span>
+                    </>
+                  )}
+                </span>
+                {!p.activo && <span className="absolute bottom-3 right-3 rounded-full bg-slate-500 px-2 py-0.5 text-[11px] text-white">Inactivo</span>}
               </div>
-              <div className="flex flex-1 flex-col border-t border-slate-100 p-3">
+              <div className="flex flex-1 flex-col border-t border-slate-100 p-4">
                 <span className="font-mono text-[11px] text-slate-400">{p.codigo}</span>
                 <span className="line-clamp-2 font-semibold leading-snug text-slate-900">{p.nombre}</span>
                 {p.presentacion && <span className="mt-0.5 line-clamp-1 text-xs text-slate-500">{p.presentacion}</span>}
-                <div className="mt-auto flex items-center justify-between pt-3 text-xs text-slate-500">
-                  <span className="capitalize">{p.unidad_venta.replace("_", " ")}{p.unidades_por_empaque > 1 && ` × ${p.unidades_por_empaque}`}</span>
-                  <span>IVA {fmtNumero(p.iva_porcentaje)}%</span>
+                <div className={`mt-2 text-xl font-bold ${precios[p.id] != null ? "text-[#030E22]" : "text-sm font-medium text-amber-600"}`}>
+                  {precios[p.id] != null ? fmtPesos(precios[p.id]) : "Sin precio de venta"}
                 </div>
-                <div className={`mt-2 text-base font-bold ${precios[p.id] != null ? "text-[#030E22]" : "text-xs font-medium text-amber-600"}`}>
-                  {precios[p.id] != null ? `$ ${fmtNumero(precios[p.id])}` : "Sin precio de venta"}
-                </div>
+                <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 border-t border-slate-100 pt-3 text-xs">
+                  <div><dt className="text-slate-400">Unidad</dt><dd className="font-medium capitalize text-slate-700">{p.unidad_venta.replace("_", " ")}{p.unidades_por_empaque > 1 && ` × ${p.unidades_por_empaque}`}</dd></div>
+                  <div><dt className="text-slate-400">Impuestos</dt><dd className="font-medium text-slate-700">IVA {fmtNumero(p.iva_porcentaje)}%{Number(p.impuesto_consumo) > 0 && ` + ${fmtPesos(p.impuesto_consumo)}`}</dd></div>
+                  <div><dt className="text-slate-400">Stock mínimo</dt><dd className="font-medium text-slate-700">{fmtNumero(p.stock_minimo)}</dd></div>
+                  <div>
+                    <dt className="text-slate-400">Próximo vencimiento</dt>
+                    <dd className={`font-medium ${!p.maneja_vencimiento || dias == null ? "text-slate-500" : dias <= 7 ? "text-red-600" : dias <= p.dias_alerta_vencimiento ? "text-amber-600" : "text-slate-700"}`}>
+                      {!p.maneja_vencimiento ? "No aplica" : st.vence ? `${fmtFecha(st.vence)} (${dias} d)` : "—"}
+                    </dd>
+                  </div>
+                </dl>
+                {st.vencido > 0 && <div className="mt-2 rounded-lg bg-red-50 px-2 py-1 text-[11px] font-medium text-red-700">{fmtNumero(st.vencido)} unidades vencidas (no se venden)</div>}
               </div>
             </button>
-          ))}
+            );
+          })}
           {lista.length === 0 && <p className="col-span-full rounded-2xl border border-dashed border-slate-300 p-10 text-center text-slate-500">No hay productos. {puedeEditar && "Usa \"Nuevo producto\" para crear el primero."}</p>}
         </div>
       )}
@@ -248,7 +318,7 @@ export default function Productos() {
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-left text-slate-600"><tr>
             <th className="p-3">Código</th><th className="p-3">Producto</th><th className="p-3">Categoría</th><th className="p-3">Unidad</th>
-            <th className="p-3 text-right">Precio</th><th className="p-3 text-right">IVA</th><th className="p-3 text-right">Mínimo</th><th className="p-3">Vencimiento</th><th className="p-3">Estado</th>
+            <th className="p-3 text-right">Disponible</th><th className="p-3 text-right">Precio</th><th className="p-3 text-right">IVA</th><th className="p-3 text-right">Mínimo</th><th className="p-3">Vencimiento</th><th className="p-3">Estado</th>
           </tr></thead>
           <tbody>
             {lista.map((p) => (
@@ -267,6 +337,7 @@ export default function Productos() {
                 </td>
                 <td className="p-3">{p.categorias?.nombre ?? "—"}</td>
                 <td className="p-3">{p.unidad_venta}{p.unidades_por_empaque > 1 && ` × ${p.unidades_por_empaque}`}</td>
+                <td className={`p-3 text-right font-semibold ${(stock[p.id]?.cantidad ?? 0) <= 0 ? "text-red-600" : (stock[p.id]?.cantidad ?? 0) <= Number(p.stock_minimo) ? "text-amber-600" : "text-emerald-700"}`}>{fmtNumero(stock[p.id]?.cantidad ?? 0)}</td>
                 <td className="p-3 text-right font-medium">{precios[p.id] != null ? `$ ${fmtNumero(precios[p.id])}` : "—"}</td>
                 <td className="p-3 text-right">{fmtNumero(p.iva_porcentaje)}%</td>
                 <td className="p-3 text-right">{fmtNumero(p.stock_minimo)}</td>
@@ -274,7 +345,7 @@ export default function Productos() {
                 <td className="p-3"><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${p.activo ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-600"}`}>{p.activo ? "Activo" : "Inactivo"}</span></td>
               </tr>
             ))}
-            {lista.length === 0 && <tr><td colSpan={9} className="p-8 text-center text-slate-500">No hay productos. {puedeEditar && "Usa \"Nuevo producto\" para crear el primero."}</td></tr>}
+            {lista.length === 0 && <tr><td colSpan={10} className="p-8 text-center text-slate-500">No hay productos. {puedeEditar && "Usa \"Nuevo producto\" para crear el primero."}</td></tr>}
           </tbody>
         </table>
       </div>
@@ -347,6 +418,22 @@ export default function Productos() {
                   Producto activo
                 </label>
               )}
+            </div>
+
+            <div className="mx-6 mb-5 rounded-2xl border border-[#1E6FE8]/20 bg-[#1E6FE8]/[0.04] p-5">
+              <h3 className="font-semibold text-slate-900">{form.id ? "Agregar existencias (lote nuevo)" : "Inventario inicial"}</h3>
+              <p className="mt-0.5 text-xs text-slate-500">
+                {form.id ? "Opcional. Suma unidades a la bodega principal con su fecha de vencimiento." : "Opcional. Carga las unidades que ya tienes en bodega con su fecha de vencimiento."}
+              </p>
+              <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <label className={etiqueta}>Cantidad<input type="number" min="0" step="1" className={campo} value={form.cantidad} onChange={set("cantidad")} placeholder="0" /></label>
+                <label className={etiqueta}>Fecha de vencimiento{form.maneja_vencimiento && Number(form.cantidad) > 0 && " *"}
+                  <input type="date" min={hoyBogota()} disabled={!form.maneja_vencimiento} required={form.maneja_vencimiento && Number(form.cantidad) > 0}
+                    className={`${campo} disabled:bg-slate-100`} value={form.vence} onChange={set("vence")} />
+                </label>
+                <label className={etiqueta}>Lote<input className={campo} value={form.lote} onChange={set("lote")} placeholder="Automático" /></label>
+                {puedeEditar && <label className={etiqueta}>Costo unitario ($)<input type="number" min="0" step="1" className={campo} value={form.costo} onChange={set("costo")} placeholder="Opcional" /></label>}
+              </div>
             </div>
 
             {error && <p className="mx-6 mb-2 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">{error}</p>}
