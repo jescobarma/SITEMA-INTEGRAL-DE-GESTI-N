@@ -20,7 +20,7 @@ type Modulo = {
 };
 
 const MODULOS: Modulo[] = [
-  { texto: "Ventas", detalle: "Pedidos y facturas", Icono: IconoVentas, roles: ["gerente", "administrativo", "vendedor"] },
+  { texto: "Ventas", detalle: "Nueva venta y facturas", href: "/ventas/", Icono: IconoVentas, roles: ["gerente", "administrativo", "vendedor"] },
   { texto: "Caja", detalle: "Recaudos y cierre diario", Icono: IconoCaja, roles: ["gerente", "administrativo", "conductor"] },
   { texto: "Compras", detalle: "Órdenes y recepción", Icono: IconoCompras, roles: ["gerente", "administrativo"] },
   { texto: "Inventario", detalle: "Existencias por lote", href: "/inventario/", Icono: IconoInventario, roles: ["gerente", "administrativo", "vendedor", "bodega"] },

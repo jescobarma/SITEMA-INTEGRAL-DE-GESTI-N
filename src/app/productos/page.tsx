@@ -19,12 +19,13 @@ type Form = {
   id?: string; foto_path?: string | null; codigo: string; nombre: string; presentacion: string; categoria_id: string; marca_id: string;
   codigo_barras: string; unidad_venta: string; unidades_por_empaque: string; iva_porcentaje: string;
   impuesto_consumo: string; stock_minimo: string; maneja_vencimiento: boolean; dias_alerta_vencimiento: string; activo: boolean;
+  precio: string;
 };
 
 const VACIO: Form = {
   codigo: "", nombre: "", presentacion: "", categoria_id: "", marca_id: "", codigo_barras: "",
   unidad_venta: "unidad", unidades_por_empaque: "1", iva_porcentaje: "19", impuesto_consumo: "0",
-  stock_minimo: "0", maneja_vencimiento: true, dias_alerta_vencimiento: "30", activo: true,
+  stock_minimo: "0", maneja_vencimiento: true, dias_alerta_vencimiento: "30", activo: true, precio: "",
 };
 
 const fotoUrl = (ruta: string | null | undefined) =>
@@ -62,6 +63,7 @@ export default function Productos() {
   const [aviso, setAviso] = useState<string | null>(null);
   const [foto, setFoto] = useState<{ archivo: File; vista: string } | null>(null);
   const [vista, setVista] = useState<"tarjetas" | "lista">("tarjetas");
+  const [precios, setPrecios] = useState<Record<string, number>>({});
   const puedeEditar = !!activa && ["gerente", "administrativo"].includes(activa.rol);
 
   const cargar = useCallback(async () => {
@@ -73,6 +75,9 @@ export default function Productos() {
     if (termino) q = q.or(`nombre.ilike.%${termino}%,codigo.ilike.%${termino}%,codigo_barras.ilike.%${termino}%`);
     const { data } = await q;
     setLista((data ?? []) as unknown as Producto[]);
+    const { data: pr } = await supabase.from("precios").select("producto_id,precio,listas_precio!inner(es_predeterminada)")
+      .eq("empresa_id", activa.empresa_id).eq("activo", true).eq("listas_precio.es_predeterminada", true);
+    setPrecios(Object.fromEntries((pr ?? []).map((x) => [x.producto_id, Number(x.precio)])));
   }, [activa, buscar]);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -97,6 +102,7 @@ export default function Productos() {
       iva_porcentaje: String(p.iva_porcentaje), impuesto_consumo: String(p.impuesto_consumo),
       stock_minimo: String(p.stock_minimo), maneja_vencimiento: p.maneja_vencimiento,
       dias_alerta_vencimiento: String(p.dias_alerta_vencimiento), activo: p.activo,
+      precio: precios[p.id] != null ? String(precios[p.id]) : "",
     } : { ...VACIO });
   }
 
@@ -138,6 +144,16 @@ export default function Productos() {
       setGuardando(false);
       setError(error?.code === "23505" ? "Ya existe un producto con ese código." : "No se pudo guardar el producto. Revisa los datos.");
       return;
+    }
+    if (form.precio.trim() !== "" && Number(form.precio) !== precios[guardado.id]) {
+      const { error: ep } = await supabase.rpc("fijar_precio_general", { p_producto: guardado.id, p_precio: Number(form.precio) });
+      if (ep) {
+        setGuardando(false);
+        setError("El producto se guardó, pero el precio de venta no. Revisa el valor e intenta de nuevo.");
+        setForm({ ...form, id: guardado.id });
+        cargar();
+        return;
+      }
     }
     if (foto) {
       try {
@@ -217,6 +233,9 @@ export default function Productos() {
                   <span className="capitalize">{p.unidad_venta.replace("_", " ")}{p.unidades_por_empaque > 1 && ` × ${p.unidades_por_empaque}`}</span>
                   <span>IVA {fmtNumero(p.iva_porcentaje)}%</span>
                 </div>
+                <div className={`mt-2 text-base font-bold ${precios[p.id] != null ? "text-[#030E22]" : "text-xs font-medium text-amber-600"}`}>
+                  {precios[p.id] != null ? `$ ${fmtNumero(precios[p.id])}` : "Sin precio de venta"}
+                </div>
               </div>
             </button>
           ))}
@@ -229,7 +248,7 @@ export default function Productos() {
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-left text-slate-600"><tr>
             <th className="p-3">Código</th><th className="p-3">Producto</th><th className="p-3">Categoría</th><th className="p-3">Unidad</th>
-            <th className="p-3 text-right">IVA</th><th className="p-3 text-right">Mínimo</th><th className="p-3">Vencimiento</th><th className="p-3">Estado</th>
+            <th className="p-3 text-right">Precio</th><th className="p-3 text-right">IVA</th><th className="p-3 text-right">Mínimo</th><th className="p-3">Vencimiento</th><th className="p-3">Estado</th>
           </tr></thead>
           <tbody>
             {lista.map((p) => (
@@ -248,13 +267,14 @@ export default function Productos() {
                 </td>
                 <td className="p-3">{p.categorias?.nombre ?? "—"}</td>
                 <td className="p-3">{p.unidad_venta}{p.unidades_por_empaque > 1 && ` × ${p.unidades_por_empaque}`}</td>
+                <td className="p-3 text-right font-medium">{precios[p.id] != null ? `$ ${fmtNumero(precios[p.id])}` : "—"}</td>
                 <td className="p-3 text-right">{fmtNumero(p.iva_porcentaje)}%</td>
                 <td className="p-3 text-right">{fmtNumero(p.stock_minimo)}</td>
                 <td className="p-3">{p.maneja_vencimiento ? `Aviso ${p.dias_alerta_vencimiento} días` : "No aplica"}</td>
                 <td className="p-3"><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${p.activo ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-600"}`}>{p.activo ? "Activo" : "Inactivo"}</span></td>
               </tr>
             ))}
-            {lista.length === 0 && <tr><td colSpan={8} className="p-8 text-center text-slate-500">No hay productos. {puedeEditar && "Usa \"Nuevo producto\" para crear el primero."}</td></tr>}
+            {lista.length === 0 && <tr><td colSpan={9} className="p-8 text-center text-slate-500">No hay productos. {puedeEditar && "Usa \"Nuevo producto\" para crear el primero."}</td></tr>}
           </tbody>
         </table>
       </div>
@@ -312,6 +332,7 @@ export default function Productos() {
                 </select>
               </label>
               <label className={etiqueta}>Unidades por empaque<input type="number" min="1" className={campo} value={form.unidades_por_empaque} onChange={set("unidades_por_empaque")} /></label>
+              <label className={etiqueta}>Precio de venta ($, antes de IVA)<input type="number" min="0" step="1" className={campo} value={form.precio} onChange={set("precio")} placeholder="0" /></label>
               <label className={etiqueta}>IVA %<input type="number" min="0" step="0.01" className={campo} value={form.iva_porcentaje} onChange={set("iva_porcentaje")} /></label>
               <label className={etiqueta}>Imp. al consumo ($/unidad)<input type="number" min="0" step="0.01" className={campo} value={form.impuesto_consumo} onChange={set("impuesto_consumo")} /></label>
               <label className={etiqueta}>Stock mínimo<input type="number" min="0" className={campo} value={form.stock_minimo} onChange={set("stock_minimo")} /></label>

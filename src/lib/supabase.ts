@@ -20,7 +20,7 @@ export type Membresia = {
   empresas: {
     razon_social: string;
     nombre_comercial: string | null;
-    configuracion: { minutos_inactividad?: number } | null;
+    configuracion: { minutos_inactividad?: number; descuento_maximo_vendedor?: number } | null;
   } | null;
 };
 
@@ -34,3 +34,9 @@ export const fmtFecha = (d: string | null | undefined) =>
 export const recurso = (ruta: string) => `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}${ruta}`;
 
 export const MINUTOS_INACTIVIDAD_DEFECTO = 30;
+
+export const fmtPesos = (n: number | string | null | undefined) =>
+  "$ " + new Intl.NumberFormat("es-CO", { maximumFractionDigits: 0 }).format(Math.round(Number(n ?? 0)));
+
+// Fecha de hoy en Colombia (AAAA-MM-DD)
+export const hoyBogota = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Bogota" });
