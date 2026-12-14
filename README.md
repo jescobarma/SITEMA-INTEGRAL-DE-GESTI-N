@@ -13,12 +13,13 @@ npm install
 npm run dev
 ```
 
-## Publicar en Cloudflare Pages (gratis)
-1. Cloudflare → Workers & Pages → Create → Pages → Connect to Git → este repositorio.
-2. Framework preset: **Next.js (Static HTML Export)**.
-3. Build command: `npm run build` · Build output directory: `out`.
-4. Variables de entorno: `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (ver `.env.example`).
-5. En Supabase → Authentication → URL Configuration, agrega la URL que entrega Cloudflare.
+## Publicación
+Cada cambio en `main` se publica solo en GitHub Pages con `.github/workflows/publicar.yml`:
+https://jescobarma.github.io/SITEMA-INTEGRAL-DE-GESTI-N/
+
+Configuración única: Settings → Pages → Source: **GitHub Actions**.
+Para clientes de pago se puede mover a Cloudflare Pages sin cambiar código
+(build `npm run build`, salida `out`, sin `NEXT_PUBLIC_BASE_PATH`).
 
 ## Pantallas
 - `/login` inicio de sesión
