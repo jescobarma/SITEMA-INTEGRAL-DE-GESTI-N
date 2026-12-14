@@ -15,3 +15,15 @@ export function DesarrolladoPor({ oscuro = false }: { oscuro?: boolean }) {
     </div>
   );
 }
+
+// Nombre del sistema con los colores de la marca.
+export function NombreSistema({ className = "" }: { className?: string }) {
+  return (
+    <div className={`text-lg font-extrabold tracking-tight md:text-xl ${className}`}>
+      <span className="text-[#1E6FE8]">Sistema</span>{" "}
+      <span className="text-[#0EA5E9]">Integral</span>{" "}
+      <span className="text-[#D9A42B]">de</span>{" "}
+      <span className="text-emerald-600">Gestión</span>
+    </div>
+  );
+}
