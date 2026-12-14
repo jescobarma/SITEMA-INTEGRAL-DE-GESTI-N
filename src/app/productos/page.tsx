@@ -7,99 +7,285 @@ import { supabase, fmtNumero } from "@/lib/supabase";
 
 type Producto = {
   id: string; codigo: string; nombre: string; presentacion: string | null;
-  unidad_venta: string; iva_porcentaje: number; stock_minimo: number;
-  maneja_vencimiento: boolean; dias_alerta_vencimiento: number; activo: boolean;
+  categoria_id: string | null; marca_id: string | null; codigo_barras: string | null;
+  unidad_venta: string; unidades_por_empaque: number; iva_porcentaje: number;
+  impuesto_consumo: number; stock_minimo: number; maneja_vencimiento: boolean;
+  dias_alerta_vencimiento: number; activo: boolean; foto_path: string | null;
+  categorias: { nombre: string } | null;
+};
+type Opcion = { id: string; nombre: string };
+
+type Form = {
+  id?: string; foto_path?: string | null; codigo: string; nombre: string; presentacion: string; categoria_id: string; marca_id: string;
+  codigo_barras: string; unidad_venta: string; unidades_por_empaque: string; iva_porcentaje: string;
+  impuesto_consumo: string; stock_minimo: string; maneja_vencimiento: boolean; dias_alerta_vencimiento: string; activo: boolean;
 };
 
-const VACIO = { codigo: "", nombre: "", presentacion: "", unidad_venta: "unidad", iva_porcentaje: "19", stock_minimo: "0", dias_alerta_vencimiento: "30", maneja_vencimiento: true };
+const VACIO: Form = {
+  codigo: "", nombre: "", presentacion: "", categoria_id: "", marca_id: "", codigo_barras: "",
+  unidad_venta: "unidad", unidades_por_empaque: "1", iva_porcentaje: "19", impuesto_consumo: "0",
+  stock_minimo: "0", maneja_vencimiento: true, dias_alerta_vencimiento: "30", activo: true,
+};
+
+const fotoUrl = (ruta: string | null | undefined) =>
+  ruta ? supabase.storage.from("productos").getPublicUrl(ruta).data.publicUrl : null;
+
+// Reduce la foto a máx. 800 px y la convierte a WebP para ahorrar espacio.
+async function comprimir(archivo: File): Promise<Blob> {
+  const img = await createImageBitmap(archivo);
+  const escala = Math.min(1, 800 / Math.max(img.width, img.height));
+  const lienzo = document.createElement("canvas");
+  lienzo.width = Math.round(img.width * escala);
+  lienzo.height = Math.round(img.height * escala);
+  lienzo.getContext("2d")!.drawImage(img, 0, 0, lienzo.width, lienzo.height);
+  return new Promise((ok, mal) => lienzo.toBlob((b) => (b ? ok(b) : mal(new Error("imagen"))), "image/webp", 0.85));
+}
+
+const UNIDADES = ["unidad", "paca", "caja", "canasta", "six_pack", "garrafa"];
 
 export default function Productos() {
   const { activa } = useSesion();
   const [lista, setLista] = useState<Producto[]>([]);
+  const [categorias, setCategorias] = useState<Opcion[]>([]);
+  const [marcas, setMarcas] = useState<Opcion[]>([]);
   const [buscar, setBuscar] = useState("");
-  const [form, setForm] = useState(VACIO);
-  const [msg, setMsg] = useState<string | null>(null);
-  const puedeEditar = activa && ["gerente", "administrativo"].includes(activa.rol);
+  const [form, setForm] = useState<Form | null>(null);
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const [foto, setFoto] = useState<{ archivo: File; vista: string } | null>(null);
+  const puedeEditar = !!activa && ["gerente", "administrativo"].includes(activa.rol);
 
   const cargar = useCallback(async () => {
     if (!activa) return;
     let q = supabase.from("productos")
-      .select("id,codigo,nombre,presentacion,unidad_venta,iva_porcentaje,stock_minimo,maneja_vencimiento,dias_alerta_vencimiento,activo")
-      .eq("empresa_id", activa.empresa_id).order("nombre").limit(200);
+      .select("id,codigo,nombre,presentacion,categoria_id,marca_id,codigo_barras,unidad_venta,unidades_por_empaque,iva_porcentaje,impuesto_consumo,stock_minimo,maneja_vencimiento,dias_alerta_vencimiento,activo,foto_path,categorias(nombre)")
+      .eq("empresa_id", activa.empresa_id).order("activo", { ascending: false }).order("nombre").limit(300);
     const termino = buscar.replace(/[,()%*]/g, " ").trim();
-    if (termino) q = q.or(`nombre.ilike.%${termino}%,codigo.ilike.%${termino}%`);
+    if (termino) q = q.or(`nombre.ilike.%${termino}%,codigo.ilike.%${termino}%,codigo_barras.ilike.%${termino}%`);
     const { data } = await q;
-    setLista((data ?? []) as Producto[]);
+    setLista((data ?? []) as unknown as Producto[]);
   }, [activa, buscar]);
 
-  // Carga de datos asíncrona al cambiar la empresa o el filtro
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { cargar(); }, [cargar]);
 
-  async function crear(e: React.FormEvent) {
-    e.preventDefault();
+  useEffect(() => {
     if (!activa) return;
-    const { error } = await supabase.from("productos").insert({
-      empresa_id: activa.empresa_id,
-      codigo: form.codigo.trim(),
-      nombre: form.nombre.trim(),
-      presentacion: form.presentacion || null,
-      unidad_venta: form.unidad_venta,
-      iva_porcentaje: Number(form.iva_porcentaje),
-      stock_minimo: Number(form.stock_minimo),
-      maneja_vencimiento: form.maneja_vencimiento,
-      dias_alerta_vencimiento: Number(form.dias_alerta_vencimiento),
-    });
-    if (error) setMsg(error.code === "23505" ? "Ya existe un producto con ese código." : error.message);
-    else { setMsg("Producto creado."); setForm(VACIO); cargar(); }
+    const e = activa.empresa_id;
+    supabase.from("categorias").select("id,nombre").eq("empresa_id", e).eq("activo", true).order("nombre")
+      .then(({ data }) => setCategorias(data ?? []));
+    supabase.from("marcas").select("id,nombre").eq("empresa_id", e).eq("activo", true).order("nombre")
+      .then(({ data }) => setMarcas(data ?? []));
+  }, [activa]);
+
+  function abrir(p?: Producto) {
+    setError(null);
+    setFoto(null);
+    setForm(p ? {
+      id: p.id, foto_path: p.foto_path, codigo: p.codigo, nombre: p.nombre, presentacion: p.presentacion ?? "",
+      categoria_id: p.categoria_id ?? "", marca_id: p.marca_id ?? "", codigo_barras: p.codigo_barras ?? "",
+      unidad_venta: p.unidad_venta, unidades_por_empaque: String(p.unidades_por_empaque),
+      iva_porcentaje: String(p.iva_porcentaje), impuesto_consumo: String(p.impuesto_consumo),
+      stock_minimo: String(p.stock_minimo), maneja_vencimiento: p.maneja_vencimiento,
+      dias_alerta_vencimiento: String(p.dias_alerta_vencimiento), activo: p.activo,
+    } : { ...VACIO });
   }
 
-  const campo = "mt-1 w-full rounded-lg border px-3 py-2";
+  async function nuevaOpcion(tabla: "categorias" | "marcas") {
+    if (!activa || !form) return;
+    const nombre = window.prompt(tabla === "categorias" ? "Nombre de la nueva categoría" : "Nombre de la nueva marca")?.trim();
+    if (!nombre) return;
+    const { data, error } = await supabase.from(tabla).insert({ empresa_id: activa.empresa_id, nombre }).select("id,nombre").single();
+    if (error || !data) { setError(error?.code === "23505" ? "Ya existe con ese nombre." : "No se pudo crear."); return; }
+    if (tabla === "categorias") { setCategorias([...categorias, data].sort((a, b) => a.nombre.localeCompare(b.nombre))); setForm({ ...form, categoria_id: data.id }); }
+    else { setMarcas([...marcas, data].sort((a, b) => a.nombre.localeCompare(b.nombre))); setForm({ ...form, marca_id: data.id }); }
+  }
+
+  async function guardar(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activa || !form) return;
+    setGuardando(true);
+    setError(null);
+    const datos = {
+      codigo: form.codigo.trim(),
+      nombre: form.nombre.trim(),
+      presentacion: form.presentacion.trim() || null,
+      categoria_id: form.categoria_id || null,
+      marca_id: form.marca_id || null,
+      codigo_barras: form.codigo_barras.trim() || null,
+      unidad_venta: form.unidad_venta,
+      unidades_por_empaque: Number(form.unidades_por_empaque) || 1,
+      iva_porcentaje: Number(form.iva_porcentaje) || 0,
+      impuesto_consumo: Number(form.impuesto_consumo) || 0,
+      stock_minimo: Number(form.stock_minimo) || 0,
+      maneja_vencimiento: form.maneja_vencimiento,
+      dias_alerta_vencimiento: Number(form.dias_alerta_vencimiento) || 0,
+      activo: form.activo,
+    };
+    const { data: guardado, error } = form.id
+      ? await supabase.from("productos").update(datos).eq("id", form.id).select("id").single()
+      : await supabase.from("productos").insert({ ...datos, empresa_id: activa.empresa_id }).select("id").single();
+    if (error || !guardado) {
+      setGuardando(false);
+      setError(error?.code === "23505" ? "Ya existe un producto con ese código." : "No se pudo guardar el producto. Revisa los datos.");
+      return;
+    }
+    if (foto) {
+      try {
+        const ruta = `${activa.empresa_id}/${guardado.id}/${Date.now()}.webp`;
+        const { error: e1 } = await supabase.storage.from("productos").upload(ruta, await comprimir(foto.archivo), { contentType: "image/webp" });
+        if (e1) throw e1;
+        await supabase.from("productos").update({ foto_path: ruta }).eq("id", guardado.id);
+        if (form.foto_path) await supabase.storage.from("productos").remove([form.foto_path]);
+      } catch {
+        setGuardando(false);
+        setError("El producto se guardó, pero la foto no se pudo subir. Intenta con otra imagen (JPG, PNG o WebP).");
+        setForm({ ...form, id: guardado.id });
+        cargar();
+        return;
+      }
+    }
+    setGuardando(false);
+    setFoto(null);
+    setAviso(form.id ? "Cambios guardados." : `Producto "${datos.nombre}" guardado.`);
+    setForm(null);
+    cargar();
+    window.setTimeout(() => setAviso(null), 4000);
+  }
+
+  const campo = "mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-slate-900 outline-none focus:border-[#1E6FE8] focus:ring-4 focus:ring-[#1E6FE8]/15";
+  const etiqueta = "block text-sm font-medium text-slate-700";
+  const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+    form && setForm({ ...form, [k]: e.target.value });
 
   return (
     <Marco titulo="Productos">
-      {puedeEditar && (
-        <form onSubmit={crear} className="mb-6 grid grid-cols-1 gap-3 rounded-xl border bg-white p-4 sm:grid-cols-2 lg:grid-cols-4">
-          <label className="text-sm">Código<input required className={campo} value={form.codigo} onChange={(e) => setForm({ ...form, codigo: e.target.value })} /></label>
-          <label className="text-sm lg:col-span-2">Nombre<input required className={campo} value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} /></label>
-          <label className="text-sm">Presentación<input className={campo} placeholder="Botella 350 ml" value={form.presentacion} onChange={(e) => setForm({ ...form, presentacion: e.target.value })} /></label>
-          <label className="text-sm">Unidad de venta
-            <select className={campo} value={form.unidad_venta} onChange={(e) => setForm({ ...form, unidad_venta: e.target.value })}>
-              {["unidad", "paca", "caja", "canasta", "six_pack", "garrafa"].map((u) => <option key={u}>{u}</option>)}
-            </select>
-          </label>
-          <label className="text-sm">IVA %<input type="number" min="0" className={campo} value={form.iva_porcentaje} onChange={(e) => setForm({ ...form, iva_porcentaje: e.target.value })} /></label>
-          <label className="text-sm">Stock mínimo<input type="number" min="0" className={campo} value={form.stock_minimo} onChange={(e) => setForm({ ...form, stock_minimo: e.target.value })} /></label>
-          <label className="text-sm">Avisar vencimiento (días)<input type="number" min="0" className={campo} value={form.dias_alerta_vencimiento} onChange={(e) => setForm({ ...form, dias_alerta_vencimiento: e.target.value })} /></label>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.maneja_vencimiento} onChange={(e) => setForm({ ...form, maneja_vencimiento: e.target.checked })} />Maneja fecha de vencimiento</label>
-          <div className="flex items-end gap-3 lg:col-span-3">
-            <button className="rounded-lg bg-slate-900 px-4 py-2 text-white">Crear producto</button>
-            {msg && <span className="text-sm text-slate-600">{msg}</span>}
-          </div>
-        </form>
-      )}
-      <input placeholder="Buscar por nombre o código" className="mb-4 w-full rounded-lg border px-3 py-2 sm:w-80" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
-      <div className="overflow-x-auto rounded-xl border bg-white">
+      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <input placeholder="Buscar por nombre, código o código de barras"
+          className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 sm:max-w-md" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
+        {puedeEditar && (
+          <button onClick={() => abrir()} className="rounded-xl bg-gradient-to-r from-[#1E6FE8] to-[#0EA5E9] px-5 py-2.5 font-semibold text-white shadow hover:brightness-110">
+            + Nuevo producto
+          </button>
+        )}
+      </div>
+
+      {aviso && <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800" role="status">{aviso}</div>}
+
+      <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
         <table className="w-full text-sm">
-          <thead className="bg-slate-100 text-left"><tr>
-            <th className="p-3">Código</th><th className="p-3">Nombre</th><th className="p-3">Unidad</th>
-            <th className="p-3 text-right">IVA</th><th className="p-3 text-right">Mínimo</th><th className="p-3">Vencimiento</th>
+          <thead className="bg-slate-50 text-left text-slate-600"><tr>
+            <th className="p-3">Código</th><th className="p-3">Producto</th><th className="p-3">Categoría</th><th className="p-3">Unidad</th>
+            <th className="p-3 text-right">IVA</th><th className="p-3 text-right">Mínimo</th><th className="p-3">Vencimiento</th><th className="p-3">Estado</th>
           </tr></thead>
           <tbody>
             {lista.map((p) => (
-              <tr key={p.id} className="border-t">
+              <tr key={p.id} onClick={() => puedeEditar && abrir(p)} className={`border-t border-slate-100 ${puedeEditar ? "cursor-pointer hover:bg-slate-50" : ""} ${p.activo ? "" : "opacity-50"}`}>
                 <td className="p-3 font-mono">{p.codigo}</td>
-                <td className="p-3">{p.nombre}<div className="text-xs text-slate-500">{p.presentacion}</div></td>
-                <td className="p-3">{p.unidad_venta}</td>
+                <td className="p-3">
+                  <div className="flex items-center gap-3">
+                    {p.foto_path ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={fotoUrl(p.foto_path)!} alt="" className="h-11 w-11 shrink-0 rounded-lg border border-slate-200 object-cover" />
+                    ) : (
+                      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-xs text-slate-400">Sin foto</span>
+                    )}
+                    <span className="font-medium text-slate-900">{p.nombre}<span className="block text-xs font-normal text-slate-500">{p.presentacion}</span></span>
+                  </div>
+                </td>
+                <td className="p-3">{p.categorias?.nombre ?? "—"}</td>
+                <td className="p-3">{p.unidad_venta}{p.unidades_por_empaque > 1 && ` × ${p.unidades_por_empaque}`}</td>
                 <td className="p-3 text-right">{fmtNumero(p.iva_porcentaje)}%</td>
                 <td className="p-3 text-right">{fmtNumero(p.stock_minimo)}</td>
-                <td className="p-3">{p.maneja_vencimiento ? `Sí, aviso ${p.dias_alerta_vencimiento} días` : "No"}</td>
+                <td className="p-3">{p.maneja_vencimiento ? `Aviso ${p.dias_alerta_vencimiento} días` : "No aplica"}</td>
+                <td className="p-3"><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${p.activo ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-600"}`}>{p.activo ? "Activo" : "Inactivo"}</span></td>
               </tr>
             ))}
-            {lista.length === 0 && <tr><td colSpan={6} className="p-6 text-center text-slate-500">No hay productos.</td></tr>}
+            {lista.length === 0 && <tr><td colSpan={8} className="p-8 text-center text-slate-500">No hay productos. {puedeEditar && "Usa \"Nuevo producto\" para crear el primero."}</td></tr>}
           </tbody>
         </table>
       </div>
+
+      {form && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#030E22]/60 p-0 backdrop-blur-sm sm:items-center sm:p-4" onClick={() => setForm(null)}>
+          <form onSubmit={guardar} onClick={(e) => e.stopPropagation()}
+            className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl">
+            <div className="sticky top-0 flex items-center justify-between border-b border-slate-200 bg-white px-6 py-4">
+              <h2 className="text-lg font-semibold text-slate-900">{form.id ? "Editar producto" : "Nuevo producto"}</h2>
+              <button type="button" onClick={() => setForm(null)} aria-label="Cerrar" className="rounded-lg px-2 text-2xl leading-none text-slate-400 hover:text-slate-700">×</button>
+            </div>
+
+            <div className="grid gap-4 p-6 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="flex items-center gap-4 sm:col-span-2 lg:col-span-3">
+                <div className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50">
+                  {foto || form.foto_path ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={foto?.vista ?? fotoUrl(form.foto_path)!} alt="Foto del producto" className="h-full w-full object-cover" />
+                  ) : (
+                    <span className="px-2 text-center text-xs text-slate-400">Sin foto</span>
+                  )}
+                </div>
+                <div>
+                  <label className="inline-flex cursor-pointer items-center rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                    {foto || form.foto_path ? "Cambiar foto" : "Subir foto"}
+                    <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden"
+                      onChange={(e) => { const f = e.target.files?.[0]; if (f) setFoto({ archivo: f, vista: URL.createObjectURL(f) }); }} />
+                  </label>
+                  <p className="mt-1.5 text-xs text-slate-500">JPG, PNG o WebP. Desde el celular puedes elegirla de la galería o tomarla con la cámara.</p>
+                </div>
+              </div>
+              <label className={etiqueta}>Código *<input required className={campo} value={form.codigo} onChange={set("codigo")} /></label>
+              <label className={`${etiqueta} lg:col-span-2`}>Nombre *<input required className={campo} value={form.nombre} onChange={set("nombre")} placeholder="Gaseosa cola 350 ml" /></label>
+              <label className={etiqueta}>Presentación<input className={campo} value={form.presentacion} onChange={set("presentacion")} placeholder="Botella vidrio 350 ml" /></label>
+              <label className={etiqueta}>
+                <span className="flex justify-between">Categoría <button type="button" onClick={() => nuevaOpcion("categorias")} className="text-xs text-[#1E6FE8] hover:underline">+ Nueva</button></span>
+                <select className={campo} value={form.categoria_id} onChange={set("categoria_id")}>
+                  <option value="">Sin categoría</option>
+                  {categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+                </select>
+              </label>
+              <label className={etiqueta}>
+                <span className="flex justify-between">Marca <button type="button" onClick={() => nuevaOpcion("marcas")} className="text-xs text-[#1E6FE8] hover:underline">+ Nueva</button></span>
+                <select className={campo} value={form.marca_id} onChange={set("marca_id")}>
+                  <option value="">Sin marca</option>
+                  {marcas.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}
+                </select>
+              </label>
+              <label className={etiqueta}>Código de barras<input className={campo} value={form.codigo_barras} onChange={set("codigo_barras")} /></label>
+              <label className={etiqueta}>Unidad de venta
+                <select className={campo} value={form.unidad_venta} onChange={set("unidad_venta")}>
+                  {UNIDADES.map((u) => <option key={u} value={u}>{u.replace("_", " ")}</option>)}
+                </select>
+              </label>
+              <label className={etiqueta}>Unidades por empaque<input type="number" min="1" className={campo} value={form.unidades_por_empaque} onChange={set("unidades_por_empaque")} /></label>
+              <label className={etiqueta}>IVA %<input type="number" min="0" step="0.01" className={campo} value={form.iva_porcentaje} onChange={set("iva_porcentaje")} /></label>
+              <label className={etiqueta}>Imp. al consumo ($/unidad)<input type="number" min="0" step="0.01" className={campo} value={form.impuesto_consumo} onChange={set("impuesto_consumo")} /></label>
+              <label className={etiqueta}>Stock mínimo<input type="number" min="0" className={campo} value={form.stock_minimo} onChange={set("stock_minimo")} /></label>
+              <label className={etiqueta}>Avisar vencimiento (días antes)<input type="number" min="0" disabled={!form.maneja_vencimiento} className={`${campo} disabled:bg-slate-100`} value={form.dias_alerta_vencimiento} onChange={set("dias_alerta_vencimiento")} /></label>
+              <label className="flex items-center gap-2 text-sm text-slate-700 sm:col-span-2 lg:col-span-1 lg:pt-7">
+                <input type="checkbox" className="h-4 w-4" checked={form.maneja_vencimiento} onChange={(e) => setForm({ ...form, maneja_vencimiento: e.target.checked })} />
+                Maneja fecha de vencimiento
+              </label>
+              {form.id && (
+                <label className="flex items-center gap-2 text-sm text-slate-700 lg:pt-7">
+                  <input type="checkbox" className="h-4 w-4" checked={form.activo} onChange={(e) => setForm({ ...form, activo: e.target.checked })} />
+                  Producto activo
+                </label>
+              )}
+            </div>
+
+            {error && <p className="mx-6 mb-2 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">{error}</p>}
+
+            <div className="sticky bottom-0 flex justify-end gap-3 border-t border-slate-200 bg-white px-6 py-4">
+              <button type="button" onClick={() => setForm(null)} className="rounded-xl border border-slate-300 px-5 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50">Cancelar</button>
+              <button disabled={guardando} className="rounded-xl bg-gradient-to-r from-[#1E6FE8] to-[#0EA5E9] px-6 py-2.5 text-sm font-semibold text-white shadow hover:brightness-110 disabled:opacity-60">
+                {guardando ? "Guardando…" : form.id ? "Guardar cambios" : "Guardar producto"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </Marco>
   );
 }
