@@ -30,14 +30,21 @@ const VACIO: Form = {
 const fotoUrl = (ruta: string | null | undefined) =>
   ruta ? supabase.storage.from("productos").getPublicUrl(ruta).data.publicUrl : null;
 
-// Reduce la foto a máx. 800 px y la convierte a WebP para ahorrar espacio.
+// Ajusta la foto a un cuadro de 800×800 px con fondo blanco, sin recortarla,
+// y la guarda en WebP para ahorrar espacio.
 async function comprimir(archivo: File): Promise<Blob> {
   const img = await createImageBitmap(archivo);
-  const escala = Math.min(1, 800 / Math.max(img.width, img.height));
+  const lado = 800, margen = 40;
+  const escala = Math.min((lado - margen * 2) / img.width, (lado - margen * 2) / img.height);
+  const w = Math.round(img.width * escala), h = Math.round(img.height * escala);
   const lienzo = document.createElement("canvas");
-  lienzo.width = Math.round(img.width * escala);
-  lienzo.height = Math.round(img.height * escala);
-  lienzo.getContext("2d")!.drawImage(img, 0, 0, lienzo.width, lienzo.height);
+  lienzo.width = lado;
+  lienzo.height = lado;
+  const ctx = lienzo.getContext("2d")!;
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, lado, lado);
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, (lado - w) / 2, (lado - h) / 2, w, h);
   return new Promise((ok, mal) => lienzo.toBlob((b) => (b ? ok(b) : mal(new Error("imagen"))), "image/webp", 0.85));
 }
 
@@ -54,6 +61,7 @@ export default function Productos() {
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [foto, setFoto] = useState<{ archivo: File; vista: string } | null>(null);
+  const [vista, setVista] = useState<"tarjetas" | "lista">("tarjetas");
   const puedeEditar = !!activa && ["gerente", "administrativo"].includes(activa.rol);
 
   const cargar = useCallback(async () => {
@@ -164,15 +172,59 @@ export default function Productos() {
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <input placeholder="Buscar por nombre, código o código de barras"
           className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 sm:max-w-md" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
+        <div className="flex items-center gap-3">
+        <div className="flex rounded-xl border border-slate-300 bg-white p-1 text-sm" role="group" aria-label="Vista">
+          {(["tarjetas", "lista"] as const).map((v) => (
+            <button key={v} onClick={() => setVista(v)} aria-pressed={vista === v}
+              className={`rounded-lg px-3 py-1.5 capitalize ${vista === v ? "bg-[#030E22] text-white" : "text-slate-600 hover:bg-slate-100"}`}>{v}</button>
+          ))}
+        </div>
         {puedeEditar && (
           <button onClick={() => abrir()} className="rounded-xl bg-gradient-to-r from-[#1E6FE8] to-[#0EA5E9] px-5 py-2.5 font-semibold text-white shadow hover:brightness-110">
             + Nuevo producto
           </button>
         )}
+        </div>
       </div>
 
       {aviso && <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800" role="status">{aviso}</div>}
 
+      {vista === "tarjetas" && (
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+          {lista.map((p) => (
+            <button key={p.id} type="button" onClick={() => puedeEditar && abrir(p)} disabled={!puedeEditar}
+              className={`group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-left shadow-sm transition ${puedeEditar ? "hover:-translate-y-0.5 hover:border-[#1E6FE8]/50 hover:shadow-lg" : "cursor-default"} ${p.activo ? "" : "opacity-50"}`}>
+              <div className="relative aspect-square w-full bg-white">
+                {p.foto_path ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={fotoUrl(p.foto_path)!} alt={p.nombre} loading="lazy" className="h-full w-full object-contain p-3 transition group-hover:scale-105" />
+                ) : (
+                  <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-slate-50 to-slate-100 text-slate-400">
+                    <span className="text-3xl font-bold text-slate-300">{p.nombre.slice(0, 2).toUpperCase()}</span>
+                    <span className="mt-1 text-xs">Sin foto</span>
+                  </div>
+                )}
+                {p.categorias?.nombre && (
+                  <span className="absolute left-2 top-2 rounded-full bg-[#030E22]/80 px-2.5 py-0.5 text-[11px] font-medium text-white">{p.categorias.nombre}</span>
+                )}
+                {!p.activo && <span className="absolute right-2 top-2 rounded-full bg-slate-500 px-2 py-0.5 text-[11px] text-white">Inactivo</span>}
+              </div>
+              <div className="flex flex-1 flex-col border-t border-slate-100 p-3">
+                <span className="font-mono text-[11px] text-slate-400">{p.codigo}</span>
+                <span className="line-clamp-2 font-semibold leading-snug text-slate-900">{p.nombre}</span>
+                {p.presentacion && <span className="mt-0.5 line-clamp-1 text-xs text-slate-500">{p.presentacion}</span>}
+                <div className="mt-auto flex items-center justify-between pt-3 text-xs text-slate-500">
+                  <span className="capitalize">{p.unidad_venta.replace("_", " ")}{p.unidades_por_empaque > 1 && ` × ${p.unidades_por_empaque}`}</span>
+                  <span>IVA {fmtNumero(p.iva_porcentaje)}%</span>
+                </div>
+              </div>
+            </button>
+          ))}
+          {lista.length === 0 && <p className="col-span-full rounded-2xl border border-dashed border-slate-300 p-10 text-center text-slate-500">No hay productos. {puedeEditar && "Usa \"Nuevo producto\" para crear el primero."}</p>}
+        </div>
+      )}
+
+      {vista === "lista" && (
       <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-left text-slate-600"><tr>
@@ -187,7 +239,7 @@ export default function Productos() {
                   <div className="flex items-center gap-3">
                     {p.foto_path ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={fotoUrl(p.foto_path)!} alt="" className="h-11 w-11 shrink-0 rounded-lg border border-slate-200 object-cover" />
+                      <img src={fotoUrl(p.foto_path)!} alt="" className="h-11 w-11 shrink-0 rounded-lg border border-slate-200 bg-white object-contain p-0.5" />
                     ) : (
                       <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-xs text-slate-400">Sin foto</span>
                     )}
@@ -206,6 +258,7 @@ export default function Productos() {
           </tbody>
         </table>
       </div>
+      )}
 
       {form && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#030E22]/60 p-0 backdrop-blur-sm sm:items-center sm:p-4" onClick={() => setForm(null)}>
@@ -221,7 +274,7 @@ export default function Productos() {
                 <div className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50">
                   {foto || form.foto_path ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={foto?.vista ?? fotoUrl(form.foto_path)!} alt="Foto del producto" className="h-full w-full object-cover" />
+                    <img src={foto?.vista ?? fotoUrl(form.foto_path)!} alt="Foto del producto" className="h-full w-full bg-white object-contain p-1" />
                   ) : (
                     <span className="px-2 text-center text-xs text-slate-400">Sin foto</span>
                   )}
