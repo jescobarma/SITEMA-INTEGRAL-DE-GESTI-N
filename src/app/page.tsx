@@ -23,15 +23,15 @@ type Modulo = {
 
 const MODULOS: Modulo[] = [
   { texto: "Ventas", detalle: "Nueva venta y facturas", href: "/ventas/", Icono: IconoVentas, roles: ["gerente", "administrativo", "vendedor"] },
-  { texto: "Caja", detalle: "Recaudos y cierre diario", Icono: IconoCaja, roles: ["gerente", "administrativo", "conductor"] },
-  { texto: "Compras", detalle: "Órdenes y recepción", Icono: IconoCompras, roles: ["gerente", "administrativo"] },
+  { texto: "Caja", detalle: "Recaudos y cierre diario", href: "/caja/", Icono: IconoCaja, roles: ["gerente", "administrativo", "vendedor", "conductor"] },
+  { texto: "Compras", detalle: "Órdenes y recepción", href: "/compras/", Icono: IconoCompras, roles: ["gerente", "administrativo"] },
   { texto: "Inventario", detalle: "Existencias por lote", href: "/inventario/", Icono: IconoInventario, roles: ["gerente", "administrativo", "vendedor", "bodega"] },
   { texto: "Productos", detalle: "Catálogo y precios", href: "/productos/", Icono: IconoProductos, roles: ["gerente", "administrativo", "vendedor", "bodega"] },
-  { texto: "Clientes", detalle: "Datos, cupos y rutas", Icono: IconoClientes, roles: ["gerente", "administrativo", "vendedor"] },
-  { texto: "Proveedores", detalle: "Contactos y plazos", Icono: IconoProveedores, roles: ["gerente", "administrativo"] },
-  { texto: "Cartera", detalle: "Cuentas por cobrar", Icono: IconoCartera, roles: ["gerente", "administrativo", "vendedor"] },
+  { texto: "Clientes", detalle: "Datos, cupos y rutas", href: "/clientes/", Icono: IconoClientes, roles: ["gerente", "administrativo", "vendedor"] },
+  { texto: "Proveedores", detalle: "Contactos y plazos", href: "/proveedores/", Icono: IconoProveedores, roles: ["gerente", "administrativo"] },
+  { texto: "Cartera", detalle: "Cuentas por cobrar", href: "/cartera/", Icono: IconoCartera, roles: ["gerente", "administrativo", "vendedor"] },
   { texto: "Alertas", detalle: "Vencimientos y stock", href: "/alertas/", Icono: IconoAlertas, roles: ["gerente", "administrativo", "bodega"], contador: "alertas" },
-  { texto: "Reportes", detalle: "Indicadores y utilidad", Icono: IconoReportes, roles: ["gerente", "administrativo"] },
+  { texto: "Reportes", detalle: "Indicadores y utilidad", href: "/reportes/", Icono: IconoReportes, roles: ["gerente", "administrativo"] },
 ];
 
 

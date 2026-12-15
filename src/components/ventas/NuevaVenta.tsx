@@ -51,14 +51,16 @@ export function NuevaVenta({ onVendida }: { onVendida: () => void }) {
 
   const cargarStock = useCallback(async () => {
     if (!empresa || !bodega) return;
-    // Solo cuenta lotes que no han vencido: los vencidos no se pueden vender
-    const { data } = await supabase.from("existencias_lote").select("producto_id,cantidad,lotes(fecha_vencimiento)")
-      .eq("empresa_id", empresa).eq("bodega_id", bodega).gt("cantidad", 0);
-    const hoy = hoyBogota();
+    // Disponible = existencias de la bodega menos lo que está en lotes vencidos (no se venden)
+    const [{ data: ex }, { data: lt }] = await Promise.all([
+      supabase.from("existencias").select("producto_id,cantidad").eq("empresa_id", empresa).eq("bodega_id", bodega),
+      supabase.from("existencias_lote").select("producto_id,cantidad,lotes(fecha_vencimiento)")
+        .eq("empresa_id", empresa).eq("bodega_id", bodega).gt("cantidad", 0).lt("lotes.fecha_vencimiento", hoyBogota()),
+    ]);
     const s: Record<string, number> = {};
-    for (const x of (data ?? []) as unknown as { producto_id: string; cantidad: number; lotes: { fecha_vencimiento: string | null } | null }[]) {
-      if (x.lotes?.fecha_vencimiento && x.lotes.fecha_vencimiento < hoy) continue;
-      s[x.producto_id] = (s[x.producto_id] ?? 0) + Number(x.cantidad);
+    for (const x of ex ?? []) s[x.producto_id] = (s[x.producto_id] ?? 0) + Number(x.cantidad);
+    for (const x of (lt ?? []) as unknown as { producto_id: string; cantidad: number; lotes: { fecha_vencimiento: string | null } | null }[]) {
+      if (x.lotes?.fecha_vencimiento && x.lotes.fecha_vencimiento < hoyBogota()) s[x.producto_id] = (s[x.producto_id] ?? 0) - Number(x.cantidad);
     }
     setStock(s);
   }, [empresa, bodega]);

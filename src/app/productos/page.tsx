@@ -83,16 +83,21 @@ export default function Productos() {
     const { data: pr } = await supabase.from("precios").select("producto_id,precio,listas_precio!inner(es_predeterminada)")
       .eq("empresa_id", activa.empresa_id).eq("activo", true).eq("listas_precio.es_predeterminada", true);
     setPrecios(Object.fromEntries((pr ?? []).map((x) => [x.producto_id, Number(x.precio)])));
-    // Disponible por producto (sin contar lotes vencidos) y el próximo vencimiento
-    const { data: ex } = await supabase.from("existencias_lote").select("producto_id,cantidad,lotes(fecha_vencimiento)")
-      .eq("empresa_id", activa.empresa_id).gt("cantidad", 0);
+    // Disponible = existencias totales menos lo que está en lotes vencidos; y el próximo vencimiento
+    const [{ data: ex }, { data: lt }] = await Promise.all([
+      supabase.from("existencias").select("producto_id,cantidad").eq("empresa_id", activa.empresa_id),
+      supabase.from("existencias_lote").select("producto_id,cantidad,lotes(fecha_vencimiento)").eq("empresa_id", activa.empresa_id).gt("cantidad", 0),
+    ]);
     const hoy = hoyBogota();
     const st: Record<string, Stock> = {};
-    for (const x of (ex ?? []) as unknown as { producto_id: string; cantidad: number; lotes: { fecha_vencimiento: string | null } | null }[]) {
+    for (const x of ex ?? []) {
+      const s0 = (st[x.producto_id] ??= { cantidad: 0, vence: null, vencido: 0 });
+      s0.cantidad += Number(x.cantidad);
+    }
+    for (const x of (lt ?? []) as unknown as { producto_id: string; cantidad: number; lotes: { fecha_vencimiento: string | null } | null }[]) {
       const s0 = (st[x.producto_id] ??= { cantidad: 0, vence: null, vencido: 0 });
       const f = x.lotes?.fecha_vencimiento ?? null;
-      if (f && f < hoy) { s0.vencido += Number(x.cantidad); continue; }
-      s0.cantidad += Number(x.cantidad);
+      if (f && f < hoy) { s0.vencido += Number(x.cantidad); s0.cantidad -= Number(x.cantidad); continue; }
       if (f && (!s0.vence || f < s0.vence)) s0.vence = f;
     }
     setStock(st);
