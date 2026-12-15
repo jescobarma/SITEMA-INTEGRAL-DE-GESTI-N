@@ -5,6 +5,7 @@ import { useSesion } from "@/components/Sesion";
 import { supabase, fmtNumero, fmtPesos, hoyBogota } from "@/lib/supabase";
 import { Comprobante } from "@/components/ventas/Comprobante";
 import { Buscador } from "@/components/ui";
+import { DocumentoCotizacion, type CargaCotizacion } from "@/components/ventas/Cotizaciones";
 
 type Producto = {
   id: string; codigo: string; nombre: string; presentacion: string | null; foto_path: string | null; codigo_barras: string | null;
@@ -27,7 +28,9 @@ function calcular(l: Linea) {
   return { bruto, sub, iva, ic, total: sub + iva + ic };
 }
 
-export function NuevaVenta({ onVendida }: { onVendida: () => void }) {
+export function NuevaVenta({ onVendida, carga, onCargaUsada, onCotizada }: {
+  onVendida: () => void; carga?: CargaCotizacion | null; onCargaUsada?: () => void; onCotizada?: () => void;
+}) {
   const { activa } = useSesion();
   const empresa = activa?.empresa_id;
   const gestion = !!activa && ["gerente", "administrativo"].includes(activa.rol);
@@ -50,6 +53,24 @@ export function NuevaVenta({ onVendida }: { onVendida: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [vendida, setVendida] = useState<string | null>(null);
   const [deuda, setDeuda] = useState(0);
+  const [cotizacion, setCotizacion] = useState<{ id: string; etiqueta: string } | null>(null);
+  const [cotizada, setCotizada] = useState<string | null>(null);
+
+  // Montar la venta desde una cotización aprobada (con sus precios y descuentos)
+  useEffect(() => {
+    if (!carga || productos.length === 0) return;
+    const lineas: Linea[] = [];
+    for (const i of carga.items) {
+      const p = productos.find((x) => x.id === i.producto_id);
+      if (p) lineas.push({ producto: p, cantidad: i.cantidad, precio: i.precio, descuento: i.descuento });
+    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setCarrito(lineas);
+    setCliente(carga.cliente);
+    setCotizacion({ id: carga.id, etiqueta: carga.etiqueta });
+    setError(lineas.length < carga.items.length ? "Algún producto de la cotización ya no está activo y no se agregó." : null);
+    onCargaUsada?.();
+  }, [carga, productos, onCargaUsada]);
 
   // Lo que el cliente ya debe (para mostrarlo al vender a crédito)
   useEffect(() => {
@@ -160,14 +181,32 @@ export function NuevaVenta({ onVendida }: { onVendida: () => void }) {
     }));
     const { data, error } = await supabase.rpc("crear_venta", {
       p_empresa: empresa, p_items, p_cliente: cliente?.id ?? null, p_bodega: bodega || null,
-      p_forma_pago: formaPago, p_notas: notas.trim() || null,
+      p_forma_pago: formaPago, p_notas: notas.trim() || null, p_cotizacion: cotizacion?.id ?? null,
     });
     setGuardando(false);
     if (error || !data) { setError(error?.message ?? "No se pudo guardar la venta."); return; }
     setVendida((data as { id: string }).id);
-    setCarrito([]); setCliente(null); setFormaPago("contado"); setNotas(""); setBuscarCliente("");
+    setCarrito([]); setCliente(null); setFormaPago("contado"); setNotas(""); setBuscarCliente(""); setCotizacion(null);
     cargarStock();
     onVendida();
+  }
+
+  async function guardarCotizacion() {
+    if (!empresa || carrito.length === 0) return;
+    setGuardando(true);
+    setError(null);
+    const p_items = carrito.map((l) => ({
+      producto_id: l.producto.id, cantidad: l.cantidad, descuento_pct: l.descuento,
+      ...(gestion && l.precio !== precios[l.producto.id] ? { precio_unitario: l.precio } : {}),
+    }));
+    const { data, error } = await supabase.rpc("crear_cotizacion", {
+      p_empresa: empresa, p_items, p_cliente: cliente?.id ?? null, p_validez_dias: 15, p_notas: notas.trim() || null,
+    });
+    setGuardando(false);
+    if (error || !data) { setError(error?.message ?? "No se pudo guardar la cotización."); return; }
+    setCotizada((data as { id: string }).id);
+    setCarrito([]); setCliente(null); setFormaPago("contado"); setNotas(""); setBuscarCliente("");
+    onCotizada?.();
   }
 
   const campo = "w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#1E6FE8] focus:ring-4 focus:ring-[#1E6FE8]/15";
@@ -227,6 +266,12 @@ export function NuevaVenta({ onVendida }: { onVendida: () => void }) {
               <span className="text-xs text-slate-400">{fmtNumero(unidades)} {unidades === 1 ? "unidad" : "unidades"}</span>
             </div>
           </div>
+          {cotizacion && (
+            <div className="flex items-center justify-between gap-2 border-b border-[#D9A42B]/30 bg-[#D9A42B]/10 px-4 py-2.5 text-xs text-amber-900">
+              <span>Venta desde la cotización <b className="font-mono">{cotizacion.etiqueta}</b>. Se respetan los precios cotizados.</span>
+              <button type="button" onClick={() => { setCotizacion(null); setCarrito([]); setCliente(null); }} className="shrink-0 font-semibold text-amber-900 underline">Quitar</button>
+            </div>
+          )}
 
           {/* Cliente */}
           <div className="border-b border-slate-100 p-4">
@@ -300,7 +345,7 @@ export function NuevaVenta({ onVendida }: { onVendida: () => void }) {
                       <button type="button" onClick={() => l.cantidad < max ? cambiar(l.producto.id, { cantidad: l.cantidad + 1 }) : setError(`Solo hay ${fmtNumero(max)} disponibles de ${l.producto.nombre}.`)} className="px-2.5 py-1 text-slate-600 hover:bg-slate-100" aria-label="Más">+</button>
                     </div>
                     <span className="text-xs text-slate-400">×</span>
-                    {gestion ? (
+                    {gestion && !cotizacion ? (
                       <input type="number" min="0" aria-label="Precio unitario" className="w-24 rounded-lg border border-slate-300 px-2 py-1 text-right text-sm"
                         value={l.precio} onChange={(e) => cambiar(l.producto.id, { precio: Math.max(0, Number(e.target.value) || 0) })} />
                     ) : (
@@ -308,10 +353,10 @@ export function NuevaVenta({ onVendida }: { onVendida: () => void }) {
                     )}
                     <span className="ml-auto text-sm font-semibold text-slate-900">{fmtPesos(x.total)}</span>
                   </div>
-                  {descMax > 0 && (
+                  {(descMax > 0 || l.descuento > 0) && (
                     <label className="mt-2 flex items-center gap-2 text-xs text-slate-500">
                       Descuento
-                      <input type="number" min="0" max={descMax} className="w-16 rounded-lg border border-slate-300 px-2 py-0.5 text-right"
+                      <input type="number" min="0" max={descMax} disabled={!!cotizacion} className="w-16 rounded-lg border border-slate-300 px-2 py-0.5 text-right"
                         value={l.descuento} onChange={(e) => cambiar(l.producto.id, { descuento: Math.max(0, Math.min(descMax, Number(e.target.value) || 0)) })} /> %
                       {Number(l.producto.impuesto_consumo) + Number(l.producto.impuesto_saludable) > 0 && <span className="ml-auto">Imp. consumo {fmtPesos(x.ic)}</span>}
                     </label>
@@ -351,6 +396,12 @@ export function NuevaVenta({ onVendida }: { onVendida: () => void }) {
               className="w-full rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 py-3 text-base font-bold text-white shadow-lg shadow-emerald-600/20 hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50">
               {guardando ? "Guardando…" : `Guardar venta${carrito.length ? ` · ${fmtPesos(totales.total)}` : ""}`}
             </button>
+            {!cotizacion && (
+              <button type="button" onClick={guardarCotizacion} disabled={guardando || carrito.length === 0}
+                className="w-full rounded-xl border-2 border-[#D9A42B] bg-white py-2.5 text-sm font-bold text-[#9A6F12] hover:bg-[#D9A42B]/10 disabled:cursor-not-allowed disabled:opacity-50">
+                Guardar como cotización
+              </button>
+            )}
           </div>
         </div>
       </aside>
@@ -363,6 +414,7 @@ export function NuevaVenta({ onVendida }: { onVendida: () => void }) {
         </button>
       )}
 
+      {cotizada && <DocumentoCotizacion cotizacionId={cotizada} titulo="Cotización guardada" onCerrar={() => setCotizada(null)} />}
       {vendida && <Comprobante facturaId={vendida} titulo="¡Venta registrada!" onCerrar={() => setVendida(null)}>
         <button type="button" onClick={() => setVendida(null)} className="rounded-xl border border-slate-300 px-5 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50">Nueva venta</button>
       </Comprobante>}
