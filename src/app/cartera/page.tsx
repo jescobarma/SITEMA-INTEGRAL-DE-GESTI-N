@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Marco } from "@/components/Marco";
 import { useSesion } from "@/components/Sesion";
 import { supabase, fmtPesos, fmtFecha, hoyBogota } from "@/lib/supabase";
-import { Aviso, Indicador, Modal, Vacio, btnPrimario, btnSecundario, campo, etiqueta, mensajeError } from "@/components/ui";
+import { Aviso, Buscador, EnviarComprobante, Indicador, Modal, Vacio, btnPrimario, btnSecundario, campo, etiqueta, mensajeError } from "@/components/ui";
 
 type Fac = { id: string; prefijo: string; numero: number; fecha: string; cliente_id: string; total: number; saldo: number; fecha_vencimiento: string | null };
 type Pago = { id: string; fecha: string; valor: number; metodo: string; referencia: string | null };
@@ -19,7 +19,8 @@ const diasVencida = (f: string | null) => {
 export default function Cartera() {
   const { activa } = useSesion();
   const [facturas, setFacturas] = useState<Fac[]>([]);
-  const [clientes, setClientes] = useState<Record<string, { nombre: string; telefono: string | null }>>({});
+  const [clientes, setClientes] = useState<Record<string, { nombre: string; telefono: string | null; email: string | null }>>({});
+  const [recibo, setRecibo] = useState<{ factura: Fac; pago: Pago; saldo: number } | null>(null);
   const [buscar, setBuscar] = useState("");
   const [soloVencidas, setSoloVencidas] = useState(false);
   const [abierta, setAbierta] = useState<Fac | null>(null);
@@ -37,8 +38,8 @@ export default function Cartera() {
     setFacturas(fs);
     const ids = [...new Set(fs.map((f) => f.cliente_id))];
     if (ids.length) {
-      const { data: cl } = await supabase.from("clientes").select("id,razon_social,nombre_comercial,telefono").in("id", ids);
-      setClientes(Object.fromEntries((cl ?? []).map((c) => [c.id, { nombre: c.nombre_comercial || c.razon_social, telefono: c.telefono }])));
+      const { data: cl } = await supabase.from("clientes").select("id,razon_social,nombre_comercial,telefono,email_facturacion").in("id", ids);
+      setClientes(Object.fromEntries((cl ?? []).map((c) => [c.id, { nombre: c.nombre_comercial || c.razon_social, telefono: c.telefono, email: c.email_facturacion }])));
     }
   }, [activa]);
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -64,12 +65,14 @@ export default function Cartera() {
     e.preventDefault();
     if (!abierta) return;
     setGuardando(true); setError(null);
-    const { error } = await supabase.rpc("registrar_pago_cliente", {
+    const { data: idPago, error } = await supabase.rpc("registrar_pago_cliente", {
       p_factura: abierta.id, p_valor: Number(pago.valor), p_metodo: pago.metodo, p_referencia: pago.referencia || null, p_notas: null,
     });
     setGuardando(false);
     if (error) { setError(mensajeError(error, "No se pudo registrar el abono.")); return; }
     setAviso(`Abono de ${fmtPesos(pago.valor)} registrado a la factura ${abierta.prefijo}-${abierta.numero}.`);
+    setRecibo({ factura: abierta, saldo: Number(abierta.saldo) - Number(pago.valor),
+      pago: { id: String(idPago), fecha: new Date().toISOString(), valor: Number(pago.valor), metodo: pago.metodo, referencia: pago.referencia || null } });
     setAbierta(null); cargar();
     window.setTimeout(() => setAviso(null), 5000);
   }
@@ -85,8 +88,7 @@ export default function Cartera() {
       </div>
 
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <input placeholder="Buscar por cliente o número de factura" className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 sm:max-w-md"
-          value={buscar} onChange={(e) => setBuscar(e.target.value)} />
+        <Buscador placeholder="Buscar por cliente o número de factura" valor={buscar} onCambio={setBuscar} className="sm:max-w-lg" />
         <label className="flex items-center gap-2 text-sm text-slate-700">
           <input type="checkbox" className="h-4 w-4" checked={soloVencidas} onChange={(e) => setSoloVencidas(e.target.checked)} /> Solo vencidas
         </label>
@@ -138,7 +140,7 @@ export default function Cartera() {
             </div>
             {pagos.length > 0 && (
               <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
-                {pagos.map((p) => <li key={p.id} className="flex justify-between px-3 py-2 text-xs"><span>{fmtFecha(p.fecha.slice(0, 10))} · {p.metodo}{p.referencia && ` · ${p.referencia}`}</span><span className="font-semibold">{fmtPesos(p.valor)}</span></li>)}
+                {pagos.map((p) => <li key={p.id} onClick={() => setRecibo({ factura: abierta, pago: p, saldo: Number(abierta.saldo) })} title="Ver y enviar el recibo" className="flex cursor-pointer justify-between px-3 py-2 text-xs hover:bg-slate-50"><span>{fmtFecha(p.fecha.slice(0, 10))} · {p.metodo}{p.referencia && ` · ${p.referencia}`}</span><span className="font-semibold">{fmtPesos(p.valor)}</span></li>)}
               </ul>
             )}
             <div className="grid gap-3 sm:grid-cols-2">
@@ -158,6 +160,40 @@ export default function Cartera() {
           </div>
         </Modal>
       )}
+      {recibo && (() => {
+        const c = clientes[recibo.factura.cliente_id];
+        const metodo = METODOS.find(([v]) => v === recibo.pago.metodo)?.[1] ?? recibo.pago.metodo;
+        const empresa = activa?.empresas?.nombre_comercial ?? activa?.empresas?.razon_social ?? "";
+        const fecha = new Date(recibo.pago.fecha).toLocaleString("es-CO", { dateStyle: "medium", timeStyle: "short" });
+        const texto = [`*${empresa}*`, "Recibo de pago", `Fecha: ${fecha}`, `Cliente: ${c?.nombre ?? ""}`,
+          `Factura: ${recibo.factura.prefijo}-${recibo.factura.numero}`, `*Valor recibido: ${fmtPesos(recibo.pago.valor)}*`,
+          `Método: ${metodo}${recibo.pago.referencia ? ` (ref. ${recibo.pago.referencia})` : ""}`,
+          recibo.saldo > 0 ? `Saldo pendiente: ${fmtPesos(recibo.saldo)}` : "Factura pagada en su totalidad.", "", "Gracias por su pago."].join("\n");
+        return (
+          <Modal titulo="Recibo de pago" ancho="max-w-md" onCerrar={() => setRecibo(null)}
+            pie={<>
+              <EnviarComprobante telefono={c?.telefono} email={c?.email} asunto={`Recibo de pago factura ${recibo.factura.prefijo}-${recibo.factura.numero} · ${empresa}`} texto={texto} />
+              <button type="button" onClick={() => window.print()} className={btnPrimario}>Imprimir</button>
+            </>}>
+            <div className="zona-impresion space-y-3 bg-white p-6 text-sm">
+              <div className="text-center">
+                <div className="text-base font-bold text-slate-900">{empresa}</div>
+                <div className="text-xs uppercase tracking-wider text-slate-500">Recibo de pago</div>
+                <div className="mt-3 text-3xl font-bold text-emerald-700">{fmtPesos(recibo.pago.valor)}</div>
+                <div className="text-xs text-slate-500">{fecha}</div>
+              </div>
+              <dl className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                {[["Cliente", c?.nombre ?? ""], ["Factura", `${recibo.factura.prefijo}-${recibo.factura.numero}`], ["Método", metodo],
+                  ...(recibo.pago.referencia ? [["Referencia", recibo.pago.referencia]] : []),
+                  [recibo.saldo > 0 ? "Saldo pendiente" : "Estado", recibo.saldo > 0 ? fmtPesos(recibo.saldo) : "Pagada"]].map(([k, v]) => (
+                  <div key={k} className="flex justify-between px-3 py-2"><dt className="text-slate-500">{k}</dt><dd className="font-semibold text-slate-900">{v}</dd></div>
+                ))}
+              </dl>
+              <p className="pt-2 text-center text-[11px] text-slate-400">Desarrollado por DHSoftwareData</p>
+            </div>
+          </Modal>
+        );
+      })()}
     </Marco>
   );
 }

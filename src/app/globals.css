@@ -13,3 +13,33 @@ body {
   .zona-impresion { position: fixed; top: 0; left: 0; width: 100%; box-shadow: none !important; }
   .no-imprimir { display: none !important; }
 }
+
+/* Campos de captura bien visibles en todo el sistema (fuera de capas: prima sobre las utilidades) */
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]),
+select,
+textarea {
+  border-color: #94a3b8;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.06);
+}
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):hover,
+select:hover,
+textarea:hover {
+  border-color: #64748b;
+}
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):focus,
+select:focus,
+textarea:focus {
+  border-color: #1e6fe8;
+  box-shadow: 0 0 0 4px rgb(30 111 232 / 0.18);
+  outline: none;
+}
+input::placeholder,
+textarea::placeholder {
+  color: #64748b;
+}
+input:disabled,
+select:disabled,
+textarea:disabled {
+  background-color: #f1f5f9;
+  border-color: #cbd5e1;
+}

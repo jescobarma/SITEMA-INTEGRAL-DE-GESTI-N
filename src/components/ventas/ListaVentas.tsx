@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useSesion } from "@/components/Sesion";
 import { supabase, fmtPesos, hoyBogota } from "@/lib/supabase";
 import { Comprobante, COLUMNAS_FACTURA, type Factura } from "@/components/ventas/Comprobante";
+import { Buscador } from "@/components/ui";
 
 const PERIODOS = [
   { id: "hoy", texto: "Hoy", dias: 0 },
@@ -79,8 +80,7 @@ export function ListaVentas({ version }: { version: number }) {
               className={`rounded-lg px-4 py-1.5 ${periodo === p.id ? "bg-[#030E22] text-white" : "text-slate-600 hover:bg-slate-100"}`}>{p.texto}</button>
           ))}
         </div>
-        <input placeholder="Buscar por número (ej. 25)" className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm sm:max-w-xs"
-          value={buscar} onChange={(e) => setBuscar(e.target.value)} />
+        <Buscador placeholder="Buscar por número de factura (ej. 25)" valor={buscar} onCambio={setBuscar} className="sm:max-w-sm" />
       </div>
 
       {error && <p className="mb-3 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">{error}</p>}

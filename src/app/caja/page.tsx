@@ -4,11 +4,11 @@ import { useCallback, useEffect, useState } from "react";
 import { Marco } from "@/components/Marco";
 import { useSesion } from "@/components/Sesion";
 import { supabase, fmtPesos } from "@/lib/supabase";
+import { DetalleMovimiento, DetalleSesion, type Mov, type Seccion } from "@/components/DetalleCaja";
 import { Aviso, Indicador, Vacio, btnPrimario, btnSecundario, campo, etiqueta, mensajeError } from "@/components/ui";
 
 type Sesion = { id: string; usuario_id: string; miembro_id: string | null; abierta_en: string; base: number; cerrada_en: string | null; esperado: number | null; contado: number | null; diferencia: number | null };
 type Resumen = { base: number; ventas_contado: number; num_ventas: number; ventas_anuladas: number; recaudos_efectivo: number; recaudos_otros: number; ingresos: number; egresos: number; pagos_proveedores: number; esperado: number };
-type Mov = { id: string; tipo: "ingreso" | "egreso"; concepto: string; valor: number; creado_en: string };
 
 const hora = (d: string) => new Date(d).toLocaleString("es-CO", { dateStyle: "short", timeStyle: "short" });
 
@@ -26,6 +26,8 @@ export default function Caja() {
   const [cierre, setCierre] = useState({ contado: "", notas: "" });
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
+  const [verMov, setVerMov] = useState<Mov | null>(null);
+  const [verSesion, setVerSesion] = useState<{ id: string; seccion: Seccion; cajero: string } | null>(null);
 
   const cargar = useCallback(async () => {
     if (!activa || !sesion) return;
@@ -115,10 +117,10 @@ export default function Caja() {
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Indicador titulo="Base inicial" valor={fmtPesos(resumen.base)} />
-            <Indicador titulo="Ventas de contado" valor={fmtPesos(resumen.ventas_contado)} nota={`${resumen.num_ventas} ventas`} />
-            <Indicador titulo="Abonos en efectivo" valor={fmtPesos(resumen.recaudos_efectivo)} nota={Number(resumen.recaudos_otros) ? `+ ${fmtPesos(resumen.recaudos_otros)} por otros medios` : undefined} />
-            <Indicador titulo="Otros ingresos" valor={fmtPesos(resumen.ingresos)} />
-            <Indicador titulo="Gastos y salidas" valor={fmtPesos(Number(resumen.egresos) + Number(resumen.pagos_proveedores))} tono={Number(resumen.egresos) ? "alerta" : "normal"} />
+            <button type="button" onClick={() => abierta && setVerSesion({ id: abierta.id, seccion: "ventas", cajero: activa?.nombre ?? "" })} className="text-left transition hover:-translate-y-0.5 [&>div]:hover:border-[#1E6FE8]/60" title="Ver detalle"><Indicador titulo="Ventas de contado" valor={fmtPesos(resumen.ventas_contado)} nota={`${resumen.num_ventas} ventas`} /></button>
+            <button type="button" onClick={() => abierta && setVerSesion({ id: abierta.id, seccion: "abonos", cajero: activa?.nombre ?? "" })} className="text-left transition hover:-translate-y-0.5 [&>div]:hover:border-[#1E6FE8]/60" title="Ver detalle"><Indicador titulo="Abonos en efectivo" valor={fmtPesos(resumen.recaudos_efectivo)} nota={Number(resumen.recaudos_otros) ? `+ ${fmtPesos(resumen.recaudos_otros)} por otros medios` : undefined} /></button>
+            <button type="button" onClick={() => abierta && setVerSesion({ id: abierta.id, seccion: "ingresos", cajero: activa?.nombre ?? "" })} className="text-left transition hover:-translate-y-0.5 [&>div]:hover:border-[#1E6FE8]/60" title="Ver detalle"><Indicador titulo="Otros ingresos" valor={fmtPesos(resumen.ingresos)} /></button>
+            <button type="button" onClick={() => abierta && setVerSesion({ id: abierta.id, seccion: "gastos", cajero: activa?.nombre ?? "" })} className="text-left transition hover:-translate-y-0.5 [&>div]:hover:border-[#1E6FE8]/60" title="Ver detalle"><Indicador titulo="Gastos y salidas" valor={fmtPesos(Number(resumen.egresos) + Number(resumen.pagos_proveedores))} tono={Number(resumen.egresos) ? "alerta" : "normal"} /></button>
             <div className="rounded-2xl bg-gradient-to-br from-[#1E6FE8] to-[#0EA5E9] p-4 text-white shadow-lg sm:col-span-2 lg:col-span-3">
               <div className="text-sm text-white/80">Efectivo que debe haber en caja</div>
               <div className="mt-1 text-3xl font-bold">{fmtPesos(resumen.esperado)}</div>
@@ -143,9 +145,9 @@ export default function Caja() {
               {movs.length > 0 && (
                 <ul className="mt-4 divide-y divide-slate-100 rounded-xl border border-slate-200 text-sm">
                   {movs.map((m) => (
-                    <li key={m.id} className="flex items-center justify-between px-3 py-2">
+                    <li key={m.id} onClick={() => setVerMov(m)} title="Ver detalle" className="flex cursor-pointer items-center justify-between px-3 py-2 hover:bg-slate-50">
                       <span>{m.concepto}<span className="block text-xs text-slate-400">{hora(m.creado_en)}</span></span>
-                      <span className={`font-semibold ${m.tipo === "egreso" ? "text-red-600" : "text-emerald-700"}`}>{m.tipo === "egreso" ? "−" : "+"} {fmtPesos(m.valor)}</span>
+                      <span className={`font-semibold ${m.tipo === "egreso" ? "text-red-600" : "text-emerald-700"}`}>{m.tipo === "egreso" ? "−" : "+"} {fmtPesos(m.valor)} <span className="text-slate-400">›</span></span>
                     </li>
                   ))}
                 </ul>
@@ -154,7 +156,7 @@ export default function Caja() {
 
             <form onSubmit={cerrar} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <h3 className="font-semibold text-slate-900">Cierre de caja</h3>
-              <p className="mt-1 text-sm text-slate-500">Cuenta el efectivo que tienes y escríbelo. El sistema calcula si sobra o falta.</p>
+              <p className="mt-1 text-sm text-slate-500">Toca cualquier total o movimiento para ver su detalle. Cuenta el efectivo que tienes y escríbelo. El sistema calcula si sobra o falta.</p>
               <div className="mt-3 grid gap-3">
                 <label className={etiqueta}>Efectivo contado *<input required type="number" min="0" className={campo} value={cierre.contado} onChange={(e) => setCierre({ ...cierre, contado: e.target.value })} /></label>
                 {dif !== null && (
@@ -180,7 +182,7 @@ export default function Caja() {
             </tr></thead>
             <tbody>
               {historial.map((s) => (
-                <tr key={s.id} className="border-t border-slate-100">
+                <tr key={s.id} onClick={() => setVerSesion({ id: s.id, seccion: "todo", cajero: (s.miembro_id && nombres[s.miembro_id]) || activa?.nombre || "" })} title="Ver detalle" className="cursor-pointer border-t border-slate-100 hover:bg-slate-50">
                   <td className="p-3">{hora(s.abierta_en)}</td><td className="p-3">{s.cerrada_en && hora(s.cerrada_en)}</td>
                   {gestion && <td className="p-3">{(s.miembro_id && nombres[s.miembro_id]) || "—"}</td>}
                   <td className="p-3 text-right">{fmtPesos(s.base)}</td><td className="p-3 text-right">{fmtPesos(s.esperado)}</td><td className="p-3 text-right">{fmtPesos(s.contado)}</td>
@@ -193,6 +195,8 @@ export default function Caja() {
           </table>
         </div>
       )}
+      {verMov && <DetalleMovimiento mov={verMov} cajero={activa?.nombre ?? ""} onCerrar={() => setVerMov(null)} />}
+      {verSesion && <DetalleSesion sesionId={verSesion.id} seccion={verSesion.seccion} cajero={verSesion.cajero} onCerrar={() => setVerSesion(null)} />}
     </Marco>
   );
 }

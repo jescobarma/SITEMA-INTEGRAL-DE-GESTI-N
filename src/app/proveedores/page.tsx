@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Marco } from "@/components/Marco";
 import { useSesion } from "@/components/Sesion";
 import { supabase, fmtPesos } from "@/lib/supabase";
-import { Aviso, Modal, Vacio, btnPrimario, btnSecundario, campo, etiqueta, mensajeError } from "@/components/ui";
+import { Aviso, Buscador, Modal, Vacio, btnPrimario, btnSecundario, campo, etiqueta, mensajeError } from "@/components/ui";
 
 type Proveedor = {
   id: string; tipo_documento: string; numero_documento: string; digito_verificacion: number | null; razon_social: string;
@@ -73,8 +73,7 @@ export default function Proveedores() {
   return (
     <Marco titulo="Proveedores">
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <input placeholder="Buscar por nombre, NIT o contacto" className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 sm:max-w-md"
-          value={buscar} onChange={(e) => setBuscar(e.target.value)} />
+        <Buscador placeholder="Buscar proveedor por nombre, NIT o contacto" valor={buscar} onCambio={setBuscar} className="sm:max-w-lg" />
         {gestion && <button onClick={() => { setError(null); setForm({ ...NUEVO }); }} className={btnPrimario}>+ Nuevo proveedor</button>}
       </div>
       {aviso && <div className="mb-4"><Aviso tipo="ok">{aviso}</Aviso></div>}

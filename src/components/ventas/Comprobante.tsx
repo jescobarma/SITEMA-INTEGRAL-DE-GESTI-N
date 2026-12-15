@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase, fmtNumero, fmtPesos } from "@/lib/supabase";
+import { EnviarComprobante } from "@/components/ui";
 
 export type Factura = {
   id: string; empresa_id: string; prefijo: string; numero: number; fecha: string; cliente_id: string; vendedor_id: string | null;
@@ -14,7 +15,7 @@ type Item = {
   iva_pct: number; subtotal: number; iva: number; impuesto_consumo: number; total: number;
 };
 type Empresa = { razon_social: string; nombre_comercial: string | null; nit: string; digito_verificacion: number | null; direccion: string | null; telefono: string | null; ciudad: string | null };
-type Cliente = { razon_social: string; tipo_documento: string; numero_documento: string; direccion: string | null; telefono: string | null };
+type Cliente = { razon_social: string; tipo_documento: string; numero_documento: string; direccion: string | null; telefono: string | null; email_facturacion: string | null };
 
 export const COLUMNAS_FACTURA =
   "id,empresa_id,prefijo,numero,fecha,cliente_id,vendedor_id,forma_pago,fecha_vencimiento,subtotal,descuento,iva,impuesto_consumo,total,saldo,estado,estado_fe,notas,motivo_anulacion";
@@ -38,7 +39,7 @@ export function Comprobante({ facturaId, onCerrar, children, titulo }: {
       const [it, em, cl, ve] = await Promise.all([
         supabase.from("factura_items").select("id,descripcion,cantidad,precio_unitario,descuento_pct,iva_pct,subtotal,iva,impuesto_consumo,total").eq("factura_id", facturaId).order("id"),
         supabase.from("empresas").select("razon_social,nombre_comercial,nit,digito_verificacion,direccion,telefono,ciudad").eq("id", fx.empresa_id).single(),
-        supabase.from("clientes").select("razon_social,tipo_documento,numero_documento,direccion,telefono").eq("id", fx.cliente_id).single(),
+        supabase.from("clientes").select("razon_social,tipo_documento,numero_documento,direccion,telefono,email_facturacion").eq("id", fx.cliente_id).single(),
         fx.vendedor_id ? supabase.from("miembros").select("nombre").eq("id", fx.vendedor_id).maybeSingle() : Promise.resolve({ data: null }),
       ]);
       if (!vivo) return;
@@ -50,6 +51,27 @@ export function Comprobante({ facturaId, onCerrar, children, titulo }: {
     })();
     return () => { vivo = false; };
   }, [facturaId]);
+
+  const nombreEmpresa = empresa?.nombre_comercial ?? empresa?.razon_social ?? "";
+  const fFecha = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("es-CO");
+  const texto = !f ? "" : [
+    `*${nombreEmpresa}*`,
+    `Comprobante de venta *${f.prefijo}-${f.numero}*${f.estado === "anulada" ? " (ANULADA)" : ""}`,
+    `Fecha: ${new Date(f.fecha).toLocaleString("es-CO", { dateStyle: "medium", timeStyle: "short" })}`,
+    `Cliente: ${cliente?.razon_social ?? ""}`,
+    "",
+    ...items.map((i) => `${fmtNumero(i.cantidad)} x ${i.descripcion}: ${fmtPesos(i.total)}`),
+    "",
+    ...(Number(f.descuento) > 0 ? [`Descuento: -${fmtPesos(f.descuento)}`] : []),
+    `Subtotal: ${fmtPesos(f.subtotal)}`,
+    `IVA: ${fmtPesos(f.iva)}`,
+    ...(Number(f.impuesto_consumo) > 0 ? [`Imp. al consumo: ${fmtPesos(f.impuesto_consumo)}`] : []),
+    `*Total: ${fmtPesos(f.total)}*`,
+    `Forma de pago: ${f.forma_pago === "credito" ? "Crédito" : "Contado"}`,
+    ...(f.forma_pago === "credito" && f.estado === "emitida" ? [`Saldo pendiente: ${fmtPesos(f.saldo)}${f.fecha_vencimiento ? ` (vence ${fFecha(f.fecha_vencimiento)})` : ""}`] : []),
+    "",
+    "Gracias por su compra.",
+  ].join("\n");
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#030E22]/60 backdrop-blur-sm sm:items-center sm:p-4" onClick={onCerrar}>
@@ -140,6 +162,7 @@ export function Comprobante({ facturaId, onCerrar, children, titulo }: {
 
         <div className="no-imprimir flex flex-wrap justify-end gap-3 border-t border-slate-200 px-6 py-4">
           {children}
+          {f && <EnviarComprobante telefono={cliente?.telefono} email={cliente?.email_facturacion} asunto={`Comprobante ${f.prefijo}-${f.numero} · ${nombreEmpresa}`} texto={texto} />}
           <button type="button" onClick={() => window.print()} disabled={!f}
             className="rounded-xl bg-gradient-to-r from-[#1E6FE8] to-[#0EA5E9] px-5 py-2.5 text-sm font-semibold text-white shadow hover:brightness-110 disabled:opacity-60">
             Imprimir

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSesion } from "@/components/Sesion";
 import { supabase, fmtNumero, fmtPesos, hoyBogota } from "@/lib/supabase";
 import { Comprobante } from "@/components/ventas/Comprobante";
+import { Buscador } from "@/components/ui";
 
 type Producto = {
   id: string; codigo: string; nombre: string; presentacion: string | null; foto_path: string | null; codigo_barras: string | null;
@@ -48,6 +49,14 @@ export function NuevaVenta({ onVendida }: { onVendida: () => void }) {
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [vendida, setVendida] = useState<string | null>(null);
+  const [deuda, setDeuda] = useState(0);
+
+  // Lo que el cliente ya debe (para mostrarlo al vender a crédito)
+  useEffect(() => {
+    if (!empresa || !cliente) return;
+    supabase.from("facturas").select("saldo").eq("empresa_id", empresa).eq("cliente_id", cliente.id).eq("estado", "emitida").gt("saldo", 0)
+      .then(({ data }) => setDeuda((data ?? []).reduce((t, f) => t + Number(f.saldo), 0)));
+  }, [empresa, cliente]);
 
   const cargarStock = useCallback(async () => {
     if (!empresa || !bodega) return;
@@ -168,8 +177,7 @@ export function NuevaVenta({ onVendida }: { onVendida: () => void }) {
       {/* Catálogo */}
       <section>
         <div className="mb-4 flex flex-col gap-3 sm:flex-row">
-          <input placeholder="Buscar producto, código o escanear código de barras" className={`${campo} py-2.5`}
-            value={buscar} onChange={(e) => setBuscar(e.target.value)}
+          <Buscador placeholder="Buscar producto por nombre, código o código de barras" valor={buscar} onCambio={setBuscar}
             onKeyDown={(e) => { if (e.key === "Enter" && visibles.length === 1) { agregar(visibles[0]); setBuscar(""); } }} />
           {bodegas.length > 1 && (
             <select aria-label="Bodega" className={`${campo} sm:w-56`} value={bodega} onChange={(e) => { setBodega(e.target.value); setCarrito([]); }}>
@@ -230,7 +238,7 @@ export function NuevaVenta({ onVendida }: { onVendida: () => void }) {
               <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2">
                 <div className="min-w-0">
                   <div className="truncate text-sm font-semibold text-slate-900">{cliente.razon_social}</div>
-                  <div className="text-xs text-slate-500">{cliente.tipo_documento} {cliente.numero_documento}{Number(cliente.cupo_credito) > 0 && ` · Cupo ${fmtPesos(cliente.cupo_credito)}`}</div>
+                  <div className="text-xs text-slate-500">{cliente.tipo_documento} {cliente.numero_documento}</div>
                 </div>
                 <button type="button" onClick={() => { setCliente(null); setFormaPago("contado"); }} className="ml-2 text-lg text-slate-400 hover:text-slate-700" aria-label="Quitar cliente">×</button>
               </div>
@@ -332,7 +340,10 @@ export function NuevaVenta({ onVendida }: { onVendida: () => void }) {
               ))}
             </div>
             {formaPago === "credito" && cliente && (
-              <p className="text-xs text-slate-500">Plazo {cliente.plazo_dias} días · Cupo {fmtPesos(cliente.cupo_credito)}</p>
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                Esta venta quedará como <b>saldo pendiente</b> de {cliente.razon_social} por {fmtPesos(totales.total)}, con vencimiento a {Number(cliente.plazo_dias) || 30} días.
+                {deuda > 0 && <> Actualmente debe {fmtPesos(deuda)}; quedaría debiendo {fmtPesos(deuda + totales.total)}.</>}
+              </div>
             )}
             <input placeholder="Notas (opcional)" className={campo} value={notas} onChange={(e) => setNotas(e.target.value)} />
             {error && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{error}</p>}

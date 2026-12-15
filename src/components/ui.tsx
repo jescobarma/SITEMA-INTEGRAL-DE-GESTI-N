@@ -65,3 +65,48 @@ export const Vacio = ({ children }: { children: React.ReactNode }) => (
 // Traduce los errores del servidor a un mensaje claro
 export const mensajeError = (e: { message?: string; code?: string } | null | undefined, defecto: string) =>
   !e ? defecto : e.code === "23505" ? "Ya existe un registro con ese documento o código." : e.code === "42501" ? "No tienes permiso para esta acción." : e.message || defecto;
+
+/** Buscador grande con lupa, bien visible */
+export function Buscador({ valor, onCambio, placeholder, className = "", autoFocus, onKeyDown }: {
+  valor: string; onCambio: (v: string) => void; placeholder: string; className?: string; autoFocus?: boolean;
+  onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
+}) {
+  return (
+    <div className={`relative w-full ${className}`}>
+      <svg viewBox="0 0 24 24" className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#1E6FE8]" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" aria-hidden>
+        <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />
+      </svg>
+      <input type="search" value={valor} onChange={(e) => onCambio(e.target.value)} placeholder={placeholder} aria-label={placeholder}
+        autoFocus={autoFocus} onKeyDown={onKeyDown}
+        className="w-full rounded-2xl border-2 bg-white py-3 pl-12 pr-4 text-base text-slate-900 outline-none" />
+    </div>
+  );
+}
+
+// Número de WhatsApp: si es un celular colombiano de 10 dígitos se antepone el 57
+const numeroWhatsApp = (tel: string | null | undefined) => {
+  const d = (tel ?? "").replace(/\D/g, "");
+  if (!d) return "";
+  return d.length === 10 && d.startsWith("3") ? `57${d}` : d;
+};
+
+/** Botones para enviar un comprobante por WhatsApp o por correo */
+export function EnviarComprobante({ telefono, email, asunto, texto }: { telefono?: string | null; email?: string | null; asunto: string; texto: string }) {
+  const wa = `https://wa.me/${numeroWhatsApp(telefono)}?text=${encodeURIComponent(texto)}`;
+  const correo = `mailto:${email ?? ""}?subject=${encodeURIComponent(asunto)}&body=${encodeURIComponent(texto)}`;
+  return (
+    <>
+      <a href={wa} target="_blank" rel="noopener noreferrer"
+        className="inline-flex items-center gap-2 rounded-xl bg-[#25D366] px-4 py-2.5 text-sm font-semibold text-white shadow hover:brightness-105"
+        title={telefono ? `Enviar al ${telefono}` : "Elegir el contacto en WhatsApp"}>
+        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.8-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6a2.7 2.7 0 0 0 1.7-1.2 2.1 2.1 0 0 0 .2-1.2c-.1-.1-.3-.2-.5-.3Z" /></svg>
+        WhatsApp
+      </a>
+      <a href={correo} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+        title={email ? `Enviar a ${email}` : "Escribir el correo del cliente"}>
+        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg>
+        Correo
+      </a>
+    </>
+  );
+}

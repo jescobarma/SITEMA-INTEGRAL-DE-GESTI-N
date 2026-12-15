@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Marco } from "@/components/Marco";
+import { Buscador } from "@/components/ui";
 import { useSesion } from "@/components/Sesion";
 import { supabase, fmtNumero, fmtPesos, fmtFecha, hoyBogota } from "@/lib/supabase";
 
@@ -238,8 +239,7 @@ export default function Productos() {
   return (
     <Marco titulo="Productos">
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <input placeholder="Buscar por nombre, código o código de barras"
-          className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 sm:max-w-md" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
+        <Buscador placeholder="Buscar producto por nombre, código o código de barras" valor={buscar} onCambio={setBuscar} className="sm:max-w-lg" />
         <div className="flex items-center gap-3">
         <div className="flex rounded-xl border border-slate-300 bg-white p-1 text-sm" role="group" aria-label="Vista">
           {(["tarjetas", "lista"] as const).map((v) => (

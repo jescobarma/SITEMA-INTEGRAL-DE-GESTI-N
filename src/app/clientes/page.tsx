@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Marco } from "@/components/Marco";
 import { useSesion } from "@/components/Sesion";
 import { supabase, fmtPesos } from "@/lib/supabase";
-import { Aviso, Modal, Vacio, btnPrimario, btnSecundario, campo, etiqueta, mensajeError } from "@/components/ui";
+import { Aviso, Buscador, Modal, Vacio, btnPrimario, btnSecundario, campo, etiqueta, mensajeError } from "@/components/ui";
 
 type Cliente = {
   id: string; tipo_documento: string; numero_documento: string; digito_verificacion: number | null; tipo_persona: string;
@@ -93,8 +93,7 @@ export default function Clientes() {
   return (
     <Marco titulo="Clientes">
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <input placeholder="Buscar por nombre, documento o teléfono" className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 sm:max-w-md"
-          value={buscar} onChange={(e) => setBuscar(e.target.value)} />
+        <Buscador placeholder="Buscar cliente por nombre, documento o teléfono" valor={buscar} onCambio={setBuscar} className="sm:max-w-lg" />
         <button onClick={() => { setError(null); setForm({ ...NUEVO }); }} className={btnPrimario}>+ Nuevo cliente</button>
       </div>
       {aviso && <div className="mb-4"><Aviso tipo="ok">{aviso}</Aviso></div>}
@@ -122,7 +121,7 @@ export default function Clientes() {
                   {(c.direccion || c.ciudad) && <div className="truncate">{[c.direccion, c.barrio, c.ciudad].filter(Boolean).join(", ")}</div>}
                 </div>
                 <div className="mt-auto grid grid-cols-3 gap-2 border-t border-slate-100 pt-3 text-xs">
-                  <div><div className="text-slate-400">Cupo</div><div className="font-semibold text-slate-800">{Number(c.cupo_credito) > 0 ? fmtPesos(c.cupo_credito) : "Contado"}</div></div>
+                  <div><div className="text-slate-400">Plazo</div><div className="font-semibold text-slate-800">{Number(c.plazo_dias) || 30} días</div></div>
                   <div><div className="text-slate-400">Debe</div><div className="font-semibold text-slate-800">{fmtPesos(s?.saldo ?? 0)}</div></div>
                   <div><div className="text-slate-400">Vencido</div><div className={`font-semibold ${s?.vencido ? "text-red-600" : "text-slate-800"}`}>{fmtPesos(s?.vencido ?? 0)}</div></div>
                 </div>
@@ -163,9 +162,9 @@ export default function Clientes() {
             <label className="flex items-center gap-2 text-sm text-slate-700 lg:pt-7">
               <input type="checkbox" className="h-4 w-4" checked={form.responsable_iva} onChange={(e) => setForm({ ...form, responsable_iva: e.target.checked })} /> Responsable de IVA
             </label>
-            <label className={etiqueta}>Cupo de crédito ($)<input type="number" min="0" disabled={!gestion} className={campo} value={form.cupo_credito} onChange={set("cupo_credito")} /></label>
+            <label className={etiqueta}>Cupo de referencia ($)<input type="number" min="0" disabled={!gestion} className={campo} value={form.cupo_credito} onChange={set("cupo_credito")} /></label>
             <label className={etiqueta}>Plazo (días)<input type="number" min="0" disabled={!gestion} className={campo} value={form.plazo_dias} onChange={set("plazo_dias")} /></label>
-            {!gestion && <p className="text-xs text-slate-500 sm:col-span-2 lg:col-span-1 lg:pt-7">El cupo y el plazo los asigna gerencia o administración.</p>}
+            {!gestion && <p className="text-xs text-slate-500 sm:col-span-2 lg:col-span-1 lg:pt-7">El cupo y el plazo los asigna gerencia o administración. El cupo es solo una referencia: no bloquea ventas a crédito.</p>}
             <label className={`${etiqueta} sm:col-span-2 lg:col-span-3`}>Notas<textarea rows={2} className={campo} value={form.notas ?? ""} onChange={set("notas")} /></label>
             {form.id && (
               <label className="flex items-center gap-2 text-sm text-slate-700">
