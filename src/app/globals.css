@@ -11,6 +11,7 @@ body {
   .zona-impresion, .zona-impresion * { visibility: visible; }
   * { backdrop-filter: none !important; overflow: visible !important; max-height: none !important; }
   .zona-impresion { position: fixed; top: 0; left: 0; width: 100%; box-shadow: none !important; }
+  .zona-impresion, .zona-impresion * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .no-imprimir { display: none !important; }
 }
 

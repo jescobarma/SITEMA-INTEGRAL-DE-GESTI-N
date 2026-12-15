@@ -84,7 +84,7 @@ export function Buscador({ valor, onCambio, placeholder, className = "", autoFoc
 }
 
 // Número de WhatsApp: si es un celular colombiano de 10 dígitos se antepone el 57
-const numeroWhatsApp = (tel: string | null | undefined) => {
+export const numeroWhatsApp = (tel: string | null | undefined) => {
   const d = (tel ?? "").replace(/\D/g, "");
   if (!d) return "";
   return d.length === 10 && d.startsWith("3") ? `57${d}` : d;
